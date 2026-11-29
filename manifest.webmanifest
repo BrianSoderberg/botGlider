@@ -1,0 +1,15 @@
+{
+  "name": "Bot Gliders",
+  "short_name": "Bot Gliders",
+  "description": "Cartoony 3D arena battles with gliding bots. Play with friends or bots.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#C9F0FF",
+  "theme_color": "#5CC6F2",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
