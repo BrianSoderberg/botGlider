@@ -141,6 +141,10 @@
   #reticle.lock { border-color: #FF4D4D; transform: scale(1.25); }
   /* opponent pointers: little arrows on the screen border pointing toward opponents you can't see */
   .oppPtr { position: fixed; left: 0; top: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; display: none; pointer-events: none; z-index: 3; }
+  .flagPtr { position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; display: none; pointer-events: none; z-index: 3; }
+  .flagPtr .arr { position: absolute; left: 6px; top: 6px; width: 14px; height: 14px; }
+  .flagPtr svg { width: 100%; height: 100%; filter: drop-shadow(0 0 2px rgba(255,255,255,0.9)); }
+  .flagPtr .fic { position: absolute; left: 0; top: 0; }
   .oppPtr svg { width: 100%; height: 100%; filter: drop-shadow(0 0 2px rgba(255,255,255,0.9)); }
   #lockMark { position: fixed; width: 30px; height: 30px; margin: -15px 0 0 -15px; display: none; pointer-events: none;
     border: 3px solid #FF4D4D; border-radius: 6px; transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(255,255,255,0.8); }
@@ -212,6 +216,7 @@
   #bTools { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   #builder button, #builder select, #bName { height: 36px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff;
     color: #1E2A38; font-size: 14px; font-weight: 600; padding: 0 10px; }
+  #builder button#bAdd.on { background: #FFC93C; }
   #builder button.go { background: #2BB3A8; color: #fff; border-color: #2BB3A8; }
   #bName { width: 150px; font-weight: 500; }
   #bColors { position: absolute; left: 50%; transform: translateX(-50%); bottom: 112px; display: none; flex-wrap: wrap;
@@ -304,6 +309,7 @@
     <div class="row">Teams (2 v 2) <button id="teamsTog" class="small">Off</button></div>
     <div class="row">Opponent pointers <input id="ptrTog" type="checkbox" checked style="width:22px;height:22px;flex:0 0 auto"></div>
     <div class="row" id="killsRow" style="display:none">Kills to win <div class="stepper"><button data-k="kills" data-d="-1">−</button><span id="killsVal">10</span><button data-k="kills" data-d="1">+</button></div></div>
+    <div class="row" id="capsRow" style="display:none">Captures to win <div class="stepper"><button data-k="caps" data-d="-1">−</button><span id="capsVal">3</span><button data-k="caps" data-d="1">+</button></div></div>
     <div class="row" id="livesRow">Lives <div class="stepper"><button data-k="lives" data-d="-1">−</button><span id="livesVal">3</span><button data-k="lives" data-d="1">+</button></div></div>
     <div class="row" id="botsRow">Bots <div class="stepper"><button data-k="bots" data-d="-1">−</button><span id="botsVal">3</span><button data-k="bots" data-d="1">+</button></div></div>
     <div class="row">Bot skill <div class="stepper"><button data-k="skill" data-d="-1">−</button><span id="skillVal" style="min-width:64px">Easy</span><button data-k="skill" data-d="1">+</button></div></div>
@@ -323,10 +329,10 @@
     <button id="bNew">New</button><button id="bSave" class="go">Save</button><button id="bDelete">Delete</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bNight" title="Day / night sky" aria-label="Day or night sky">☀</button><button id="bDone">Done</button>
     <input id="bFile" type="file" accept=".json,application/json" style="display:none">
   </div>
-  <div id="bMsg">Tap or drag to select squares. Drag a colored spawn to move it. Two fingers (or right-drag / Shift-drag / wheel) move the view.</div>
+  <div id="bMsg">Tap a square or drag over an area to select it (Ctrl or + Add keeps the old selection). Drag a colored spawn to move it. Two fingers (or right-drag / Shift-drag / wheel) move the view.</div>
   <div id="bTools">
     <button data-t="up">▲ Raise</button><button data-t="down">▼ Lower</button><button data-t="ramp">Ramp</button>
-    <button data-t="flat">Flatten</button><button data-t="hole">Hole</button><button data-t="clear">Clear selection</button>
+    <button data-t="flat">Flatten</button><button data-t="hole">Hole / Floor</button><button data-t="clear">Clear selection</button><button id="bAdd" title="Keep what's selected and add to it (same as holding Ctrl)">+ Add</button>
     <button data-t="color">Color</button><button data-t="pickup">Placement</button>
   </div>
   <div id="bColors"></div>
@@ -384,7 +390,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-04 08:00';
+const BUILD = '2026-12-05 09:15';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -606,15 +612,17 @@ const HOLES = new Set(['2,2', '7,2', '7,7', '2,7', '0,3', '6,0', '9,6', '3,9', '
 const WALL_R = 25, WALL_H = 2.6;   // round Standard arena: 25 m radius
 
 // ---------- Custom arenas (made in the Arena builder) ----------
-// A 20 x 20 grid of 2 m squares. Each square has a level (-2 .. +4, 1 m per level), is a hole,
+// A 40 x 40 grid of 2 m squares (80 m; older 20 x 20 arenas load into its middle). Each square has a level (-2 .. +4, 1 m per level), is a hole,
 // or is a ramp that slopes from one level to another along one direction.
-const GRID_N = 20, GRID_CELL = 2, LEVEL_M = 1, HOLE = -99, H_MIN = -40, H_MAX = 80, TERRAIN_BOTTOM = -3;
+const GRID_N = 40, GRID_CELL = 2, GRID_HALF = GRID_N * GRID_CELL / 2, OLD_GRID_N = 20, LEVEL_M = 1, HOLE = -99, H_MIN = -40, H_MAX = 80, TERRAIN_BOTTOM = -3;
 const cellIdx = (i, j) => j * GRID_N + i;
-const cellX = (i) => -ARENA / 2 + GRID_CELL * (i + 0.5);
-const cellZ = (j) => -ARENA / 2 + GRID_CELL * (j + 0.5);
-const cellOf = (x, z) => [Math.floor((x + ARENA / 2) / GRID_CELL), Math.floor((z + ARENA / 2) / GRID_CELL)];
+const cellX = (i) => -GRID_HALF + GRID_CELL * (i + 0.5);
+const cellZ = (j) => -GRID_HALF + GRID_CELL * (j + 0.5);
+const cellOf = (x, z) => [Math.floor((x + GRID_HALF) / GRID_CELL), Math.floor((z + GRID_HALF) / GRID_CELL)];
 function blankArenaData(name) {
-  return { v: 1, name: name || 'My Arena', h: new Array(GRID_N * GRID_N).fill(0), ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [] };
+  const h = new Array(GRID_N * GRID_N).fill(HOLE), o = (GRID_N - OLD_GRID_N) / 2;   // a 20 x 20 floor in the middle, empty squares around it
+  for (let j = 0; j < OLD_GRID_N; j++) for (let i = 0; i < OLD_GRID_N; i++) h[(j + o) * GRID_N + i + o] = 0;
+  return { v: 2, name: name || 'My Arena', h, ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [] };
 }
 // ramp = { d: 0 +x | 1 -x | 2 +z | 3 -z (direction it rises toward), a: level at low edge, b: level at high edge }
 function cornerLevels(data, i, j) {   // [x0z0, x1z0, x1z1, x0z1]
@@ -630,15 +638,15 @@ function rampSurface(data, x, z) {   // height of a ramp's sloped top at (x, z),
   const [i, j] = cellOf(x, z);
   if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N || !data.ramps[cellIdx(i, j)]) return null;
   const [c0, c1, c2, c3] = cornerLevels(data, i, j);
-  const u = Math.max(0, Math.min(1, (x - (-ARENA / 2 + i * GRID_CELL)) / GRID_CELL));
-  const w = Math.max(0, Math.min(1, (z - (-ARENA / 2 + j * GRID_CELL)) / GRID_CELL));
+  const u = Math.max(0, Math.min(1, (x - (-GRID_HALF + i * GRID_CELL)) / GRID_CELL));
+  const w = Math.max(0, Math.min(1, (z - (-GRID_HALF + j * GRID_CELL)) / GRID_CELL));
   return ((c0 * (1 - u) + c1 * u) * (1 - w) + (c3 * (1 - u) + c2 * u) * w) * LEVEL_M;
 }
 function rampGrad(data, x, z) {   // [dh/dx, dh/dz] of the ramp under (x, z)
   const [i, j] = cellOf(x, z);
   const [c0, c1, c2, c3] = cornerLevels(data, i, j);
-  const u = Math.max(0, Math.min(1, (x - (-ARENA / 2 + i * GRID_CELL)) / GRID_CELL));
-  const w = Math.max(0, Math.min(1, (z - (-ARENA / 2 + j * GRID_CELL)) / GRID_CELL));
+  const u = Math.max(0, Math.min(1, (x - (-GRID_HALF + i * GRID_CELL)) / GRID_CELL));
+  const w = Math.max(0, Math.min(1, (z - (-GRID_HALF + j * GRID_CELL)) / GRID_CELL));
   const k = LEVEL_M / GRID_CELL;
   return [((c1 - c0) * (1 - w) + (c2 - c3) * w) * k, ((c3 - c0) * (1 - u) + (c2 - c1) * u) * k];
 }
@@ -722,14 +730,14 @@ function convexSideNormal(poly, x, z) {
   }
   return [nx, nz];
 }
-const cellPoly = (i, j) => { const x0 = -ARENA / 2 + i * GRID_CELL, z0 = -ARENA / 2 + j * GRID_CELL, x1 = x0 + GRID_CELL, z1 = z0 + GRID_CELL; return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]; };
+const cellPoly = (i, j) => { const x0 = -GRID_HALF + i * GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL, x1 = x0 + GRID_CELL, z1 = z0 + GRID_CELL; return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]; };
 // a surface: { hole: true } or the plane y = y0 + gx * x + gz * z
 const surfY = (sf, x, z) => sf.y0 + sf.gx * x + sf.gz * z;
 function cellSurf(data, i, j) {
   const k = cellIdx(i, j);
   if (data.h[k] === HOLE && !data.ramps[k]) return { hole: true };
   const [c0, c1, , c3] = cornerLevels(data, i, j).map((v) => v * LEVEL_M);
-  const x0 = -ARENA / 2 + i * GRID_CELL, z0 = -ARENA / 2 + j * GRID_CELL;
+  const x0 = -GRID_HALF + i * GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL;
   const gx = (c1 - c0) / GRID_CELL, gz = (c3 - c0) / GRID_CELL;
   return { y0: c0 - gx * x0 - gz * z0, gx, gz };
 }
@@ -784,7 +792,7 @@ function buildRegions(data, skip = null) {
   const shapes = (data.shapes || []).map((c, n) => (skip && skip.has(n) ? null : shapeInfo(data, c))).filter(Boolean);
   const cells = [];
   for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
-    const k = cellIdx(i, j), x0 = -ARENA / 2 + i * GRID_CELL, z0 = -ARENA / 2 + j * GRID_CELL;
+    const k = cellIdx(i, j), x0 = -GRID_HALF + i * GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL;
     let pieces = [{ poly: cellPoly(i, j), surf: cellSurf(data, i, j), cell: k, shape: -1 }];
     shapes.forEach((sh, n) => {
       if (sh.maxX <= x0 || sh.minX >= x0 + GRID_CELL || sh.maxZ <= z0 || sh.minZ >= z0 + GRID_CELL) return;
@@ -949,7 +957,7 @@ function terrainGeometry(data, baseColor, skip = null) {
   const B = terrainBottom(data);
   for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
     if (data.h[cellIdx(i, j)] === HOLE && !data.ramps[cellIdx(i, j)]) continue;
-    const x0 = -ARENA / 2 + i * GRID_CELL, x1 = x0 + GRID_CELL, z0 = -ARENA / 2 + j * GRID_CELL, z1 = z0 + GRID_CELL;
+    const x0 = -GRID_HALF + i * GRID_CELL, x1 = x0 + GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL, z1 = z0 + GRID_CELL;
     const [h00, h10, h11, h01] = cornerLevels(data, i, j).map((v) => v * LEVEL_M);
     const custom = data.colors && data.colors[cellIdx(i, j)];
     const top = custom ? new THREE.Color(custom) : levelColor(baseColor, Math.max(h00, h10, h11, h01) / LEVEL_M);
@@ -1015,22 +1023,54 @@ function terrainSolids(data) {
       let i2 = i + 1;
       while (i2 < GRID_N && !data.ramps[cellIdx(i2, j)] && data.h[cellIdx(i2, j)] === h) i2++;
       const w = (i2 - i) * GRID_CELL;
-      out.push(plainSolid(-ARENA / 2 + i * GRID_CELL + w / 2, cellZ(j), w, GRID_CELL, TB, h * LEVEL_M - TB));
+      out.push(plainSolid(-GRID_HALF + i * GRID_CELL + w / 2, cellZ(j), w, GRID_CELL, TB, h * LEVEL_M - TB));
       i = i2;
     }
   }
   return out;
 }
 // Spawn spots: one per quadrant, on a flat 3 x 3 patch near the outer wall
+function floorBox(data) {   // squares that have floor: [i0, j0, i1, j1]
+  let i0 = GRID_N, j0 = GRID_N, i1 = -1, j1 = -1;
+  for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
+    const k = cellIdx(i, j);
+    if (data.h[k] === HOLE && !data.ramps[k]) continue;
+    i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j);
+  }
+  return i1 < 0 ? [0, 0, GRID_N - 1, GRID_N - 1] : [i0, j0, i1, j1];
+}
+function biggestIsland(data) {   // squares of the largest patch of joined-up floor
+  const N = GRID_N, solid = (k) => data.h[k] !== HOLE || data.ramps[k], seen = new Uint8Array(N * N);
+  let best = null;
+  for (let s0 = 0; s0 < N * N; s0++) {
+    if (seen[s0] || !solid(s0)) continue;
+    const comp = new Set([s0]), q = [s0]; seen[s0] = 1;
+    while (q.length) {
+      const k = q.pop(), i = k % N, j = (k / N) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + di, nj = j + dj, nk = nj * N + ni;
+        if (ni >= 0 && nj >= 0 && ni < N && nj < N && !seen[nk] && solid(nk)) { seen[nk] = 1; comp.add(nk); q.push(nk); }
+      }
+    }
+    if (!best || comp.size > best.size) best = comp;
+  }
+  return best || new Set();
+}
 function generateSpawns(data) {
   const quads = [[-1, -1], [1, 1], [-1, 1], [1, -1]];   // slots 0/1 and 2/3 are opposite corners
+  const isle = biggestIsland(data);   // everyone starts on the main island (others are for flying to)
+  let bi0 = GRID_N, bj0 = GRID_N, bi1 = -1, bj1 = -1;
+  for (const k of isle) { const i = k % GRID_N, j = (k / GRID_N) | 0; bi0 = Math.min(bi0, i); bj0 = Math.min(bj0, j); bi1 = Math.max(bi1, i); bj1 = Math.max(bj1, j); }
+  if (bi1 < 0) [bi0, bj0, bi1, bj1] = floorBox(data);
+  const mi = (bi0 + bi1 + 1) / 2, mj = (bj0 + bj1 + 1) / 2;
   return quads.map(([qx, qz]) => {
     const good = [], ok = [];
     for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
-      if ((cellX(i) > 0) !== (qx > 0) || (cellZ(j) > 0) !== (qz > 0)) continue;
+      if ((i + 0.5 > mi) !== (qx > 0) || (j + 0.5 > mj) !== (qz > 0)) continue;
+      if (isle.size && !isle.has(cellIdx(i, j))) continue;
       if (!isFlatCell(data, i, j)) continue;
       ok.push([i, j]);
-      const edge = Math.min(i, j, GRID_N - 1 - i, GRID_N - 1 - j);
+      const edge = Math.min(i - bi0, j - bj0, bi1 - i, bj1 - j);
       if (edge < 1 || edge > 3) continue;
       const h = data.h[cellIdx(i, j)];
       let flat = true;
@@ -1062,7 +1102,18 @@ function arenaHash(data) {
   for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
 }
+// Older arenas were 20 x 20: put them in the middle of the 40 x 40 grid, with empty squares all round
+function upgradeArena(d) {
+  const o = (GRID_N - OLD_GRID_N) / 2, mv = (k) => { k = +k; return Number.isInteger(k) && k >= 0 && k < OLD_GRID_N * OLD_GRID_N ? (Math.floor(k / OLD_GRID_N) + o) * GRID_N + (k % OLD_GRID_N) + o : -1; };
+  const mapObj = (m) => { const out = {}; for (const [k, v] of Object.entries(m || {})) { const n = mv(k); if (n >= 0) out[n] = v; } return out; };
+  const h = new Array(GRID_N * GRID_N).fill(HOLE);
+  d.h.forEach((v, k) => { h[mv(k)] = v; });
+  return { ...d, h, ramps: mapObj(d.ramps), colors: mapObj(d.colors), pickups: mapObj(d.pickups),
+    hills: (d.hills || []).map(mv).filter((v) => v >= 0), flags: (d.flags || []).map((v) => (v == null ? null : mv(v) >= 0 ? mv(v) : null)),
+    shapes: (d.shapes || []).map((sh) => (Array.isArray(sh) ? sh.map(mv).filter((v) => v >= 0) : sh)) };
+}
 function sanitizeArena(d) {   // never trust stored / received arena data blindly
+  if (d && Array.isArray(d.h) && d.h.length === OLD_GRID_N * OLD_GRID_N) d = upgradeArena(d);
   if (!d || !Array.isArray(d.h) || d.h.length !== GRID_N * GRID_N) return null;
   const out = blankArenaData(String(d.name || 'Arena').replace(/[<>]/g, '').slice(0, 24));
   out.h = d.h.map((v) => (v === HOLE ? HOLE : Math.max(H_MIN, Math.min(H_MAX, Math.round(+v || 0)))));
@@ -1090,7 +1141,7 @@ function sanitizeArena(d) {   // never trust stored / received arena data blindl
     if (cells.length >= 3 && out.shapes.length < 60) out.shapes.push(cells);
   }
   if (Array.isArray(d.flags)) for (let k = 0; k < 4; k++) out.flags[k] = d.flags[k] != null && okCell(+d.flags[k]) ? +d.flags[k] : null;
-  out.spawns = Array.isArray(d.spawns) && d.spawns.length === 4 ? d.spawns.map((p) => [Math.max(-19, Math.min(19, +p[0] || 0)), Math.max(-19, Math.min(19, +p[1] || 0))]) : null;
+  out.spawns = Array.isArray(d.spawns) && d.spawns.length === 4 ? d.spawns.map((p) => [Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[0] || 0)), Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[1] || 0))]) : null;
   if (!spawnsValid(out)) out.spawns = generateSpawns(out);
   out.id = out.name + '#' + arenaHash(out);
   return out;
@@ -1115,7 +1166,7 @@ function buildArena(mode, data = null) {
   arena.regions = data && (data.shapes || []).length ? buildRegions(data) : null;   // angled shapes split squares into pieces
   arena.mode = mode;
   setNight(nightPick ?? (data ? data.night !== false : true), data);   // the arena's own setting (night by default), unless picked in the menu
-  arena.custom = !!data;
+  arena.custom = !!data; arena.fence = null;
   arena.data = data;
   arena.round = !data && mode !== 'knockoff';
   arena.spawns = data ? data.spawns : arena.round ? ROUND_SPAWNS : SPAWNS;
@@ -1149,7 +1200,7 @@ function buildArena(mode, data = null) {
   } else {
     // Collider: one big slab under the whole circle. The round wall is enforced exactly in stepPlayer.
     const slab = makeColumn({ x: 0, z: 0, w: WALL_R * 2 + 2, d: WALL_R * 2 + 2, h: 1, y0: -1, material: new THREE.MeshBasicMaterial({ visible: false }) });
-    slab.mesh.castShadow = false;
+    slab.mesh.castShadow = false; slab.discR = WALL_R + 0.3;   // only solid inside the circle (fly out over the rail and you fall)
     arena.solids.push(slab); arena.objs.push(slab.mesh);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(WALL_R + 0.3, WALL_R + 0.3, 1, 72), toon(ca));
     disc.position.y = -0.5; disc.receiveShadow = true;
@@ -1193,35 +1244,93 @@ function mergeGeos(geos) {
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
-function addEdgeRail(data) {
-  const half = ARENA / 2 - RAIL_IN, W = GRID_CELL * 0.92, R = 0.24, geos = [];
-  const V = (a, b, c) => new THREE.Vector3(a, b, c);
-  for (let n = 0; n < GRID_N; n++) {
-    for (const [i, j, side] of [[n, 0, 0], [n, GRID_N - 1, 1], [0, n, 2], [GRID_N - 1, n, 3]]) {
-      const k = cellIdx(i, j);
-      if (data.h[k] === HOLE && !data.ramps[k]) continue;   // no panel over an edge hole
-      const c = cornerLevels(data, i, j);
-      const [lA, lB] = side === 0 ? [c[0], c[1]] : side === 1 ? [c[3], c[2]] : side === 2 ? [c[0], c[3]] : [c[1], c[2]];
-      const fA = 0.5 - W / GRID_CELL / 2, fB = 1 - fA;   // where the legs stand, as a fraction across the square
-      const yA = (lA + (lB - lA) * fA) * LEVEL_M, yB = (lA + (lB - lA) * fB) * LEVEL_M;
-      const tA = yA + RAIL_H, tB = yB + RAIL_H, uA = -W / 2, uB = W / 2;
-      // (u along the edge, v up) -> world
-      const cx = side < 2 ? cellX(i) : cellZ(j), fixed = side === 0 || side === 2 ? -half : half;
-      const P = (u, v) => side < 2 ? V(cx + u, v, fixed) : V(fixed, v, cx + u);
-      const slope = (tB - tA) / W, at = (u) => tA + slope * (u - uA);
-      const path = new THREE.CurvePath();
-      path.add(new THREE.LineCurve3(P(uA, yA), P(uA, tA - R)));
-      path.add(new THREE.QuadraticBezierCurve3(P(uA, tA - R), P(uA, tA), P(uA + R, at(uA + R))));
-      path.add(new THREE.LineCurve3(P(uA + R, at(uA + R)), P(uB - R, at(uB - R))));
-      path.add(new THREE.QuadraticBezierCurve3(P(uB - R, at(uB - R)), P(uB, tB), P(uB, tB - R)));
-      path.add(new THREE.LineCurve3(P(uB, tB - R), P(uB, yB)));
-      geos.push(new THREE.TubeGeometry(path, 40, 0.055, 6, false));
+// Fences: every edge of an island (floor next to open sky) gets a waist-high rail. Holes inside an island
+// (not joined to the open sky around it) stay open, so you can still fall in. Walking and plain jumps are
+// stopped at a fence; flying (wings) or gliding takes you over it.
+// fence.x[j * (N + 1) + i]: on the line x = left edge of square i, row j. fence.z[j * N + i]: z = top edge of square i, row j.
+function computeFence(data) {
+  const N = GRID_N, solid = new Uint8Array(N * N), out = new Uint8Array(N * N);
+  for (let k = 0; k < N * N; k++) solid[k] = data.h[k] !== HOLE || data.ramps[k] ? 1 : 0;
+  const q = [];
+  for (let n = 0; n < N; n++) for (const k of [n, (N - 1) * N + n, n * N, n * N + N - 1]) if (!solid[k] && !out[k]) { out[k] = 1; q.push(k); }
+  while (q.length) {   // open sky: empty squares joined to the edge of the grid
+    const k = q.pop(), i = k % N, j = (k / N) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj, nk = nj * N + ni;
+      if (ni >= 0 && nj >= 0 && ni < N && nj < N && !solid[nk] && !out[nk]) { out[nk] = 1; q.push(nk); }
     }
+  }
+  const open = (i, j) => i < 0 || j < 0 || i >= N || j >= N || out[j * N + i];
+  const fx = new Uint8Array((N + 1) * N), fz = new Uint8Array(N * (N + 1)), edges = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (!solid[j * N + i]) continue;
+    if (open(i, j - 1)) { fz[j * N + i] = 1; edges.push([i, j, 0]); }
+    if (open(i, j + 1)) { fz[(j + 1) * N + i] = 1; edges.push([i, j, 1]); }
+    if (open(i - 1, j)) { fx[j * (N + 1) + i] = 1; edges.push([i, j, 2]); }
+    if (open(i + 1, j)) { fx[j * (N + 1) + i + 1] = 1; edges.push([i, j, 3]); }
+  }
+  return { solid, out, x: fx, z: fz, edges };
+}
+function addEdgeRail(data) {
+  const F = arena.fence = computeFence(data);
+  const W = GRID_CELL * 0.92, R = 0.24, geos = [];
+  const V = (a, b, c) => new THREE.Vector3(a, b, c);
+  for (const [i, j, side] of F.edges) {
+    const c = cornerLevels(data, i, j);
+    const [lA, lB] = side === 0 ? [c[0], c[1]] : side === 1 ? [c[3], c[2]] : side === 2 ? [c[0], c[3]] : [c[1], c[2]];
+    const fA = 0.5 - W / GRID_CELL / 2, fB = 1 - fA;   // where the legs stand, as a fraction across the square
+    const yA = (lA + (lB - lA) * fA) * LEVEL_M, yB = (lA + (lB - lA) * fB) * LEVEL_M;
+    const tA = yA + RAIL_H, tB = yB + RAIL_H, uA = -W / 2, uB = W / 2;
+    // (u along the edge, v up) -> world; the rail sits just inside the square's edge
+    const cx = side < 2 ? cellX(i) : cellZ(j);
+    const fixed = side === 0 ? cellZ(j) - GRID_CELL / 2 + RAIL_IN : side === 1 ? cellZ(j) + GRID_CELL / 2 - RAIL_IN
+      : side === 2 ? cellX(i) - GRID_CELL / 2 + RAIL_IN : cellX(i) + GRID_CELL / 2 - RAIL_IN;
+    const P = (u, v) => side < 2 ? V(cx + u, v, fixed) : V(fixed, v, cx + u);
+    const slope = (tB - tA) / W, at = (u) => tA + slope * (u - uA);
+    const path = new THREE.CurvePath();
+    path.add(new THREE.LineCurve3(P(uA, yA), P(uA, tA - R)));
+    path.add(new THREE.QuadraticBezierCurve3(P(uA, tA - R), P(uA, tA), P(uA + R, at(uA + R))));
+    path.add(new THREE.LineCurve3(P(uA + R, at(uA + R)), P(uB - R, at(uB - R))));
+    path.add(new THREE.QuadraticBezierCurve3(P(uB - R, at(uB - R)), P(uB, tB), P(uB, tB - R)));
+    path.add(new THREE.LineCurve3(P(uB, tB - R), P(uB, yB)));
+    geos.push(new THREE.TubeGeometry(path, 24, 0.055, 6, false));
   }
   if (!geos.length) return;
   const m = new THREE.Mesh(mergeGeos(geos), railMat);
   m.castShadow = true; m.receiveShadow = true;
   scene.add(m); arena.objs.push(m);
+}
+// Can this player go over a fence right now? In the air with wings (fly time), or gliding down from higher up
+// (well above a plain jump: holding jump after a hop on the spot doesn't get you over).
+const overFence = (pl) => !pl.grounded && (pl.flyLeft > 0 || (pl.gliding && pl.pos.y > (arena.custom ? surfaceY(pl.prev.x, pl.prev.z) : 0) + 2));
+// Keep a walking / jumping player inside the island they're on (custom arenas, not Knock-off)
+function fenceClamp(pl) {
+  const F = arena.fence;
+  if (!F || overFence(pl)) return;
+  const p = pl.pos, v = pl.vel, N = GRID_N;
+  const [ci, cj] = cellOf(pl.prev.x, pl.prev.z);
+  if (ci < 0 || cj < 0 || ci >= N || cj >= N || !F.solid[cj * N + ci]) return;   // over a hole / open sky: falling anyway
+  const x0 = -GRID_HALF + ci * GRID_CELL, z0 = -GRID_HALF + cj * GRID_CELL, x1 = x0 + GRID_CELL, z1 = z0 + GRID_CELL, r = PLAYER_R;
+  let hit = false;
+  if (F.x[cj * (N + 1) + ci] && p.x < x0 + r) { p.x = x0 + r; if (v.x < 0) v.x = 0; hit = true; }
+  if (F.x[cj * (N + 1) + ci + 1] && p.x > x1 - r) { p.x = x1 - r; if (v.x > 0) v.x = 0; hit = true; }
+  if (F.z[cj * N + ci] && p.z < z0 + r) { p.z = z0 + r; if (v.z < 0) v.z = 0; hit = true; }
+  if (F.z[(cj + 1) * N + ci] && p.z > z1 - r) { p.z = z1 - r; if (v.z > 0) v.z = 0; hit = true; }
+  const [ni, nj] = cellOf(p.x, p.z);   // cut across an outside corner: step back
+  if (ni < 0 || nj < 0 || ni >= N || nj >= N || F.out[nj * N + ni]) { p.x = pl.prev.x; p.z = pl.prev.z; hit = true; }
+  if (hit) pl.fenceAt = matchTime;
+}
+// Does a low thing (a rolling grenade) going from (ox, oz) to (x, z) cross a fence? 'x', 'z', 'xz' or ''
+function fenceCross(ox, oz, x, z) {
+  const F = arena.fence;
+  if (!F) return '';
+  const N = GRID_N, [ai, aj] = cellOf(ox, oz), [bi, bj] = cellOf(x, z);
+  if (ai < 0 || aj < 0 || ai >= N || aj >= N || !F.solid[aj * N + ai]) return '';
+  if (bi === ai && bj === aj) return '';
+  const blocked = (i, j) => i < 0 || j < 0 || i >= N || j >= N || F.out[j * N + i];
+  const bx = bi !== ai && blocked(bi, aj), bz = bj !== aj && blocked(ai, bj);
+  if (bx || bz) return (bx ? 'x' : '') + (bz ? 'z' : '');
+  return blocked(bi, bj) ? 'xz' : '';
 }
 function addRoundRail() {
   if (arena.mode === 'knockoff') return;
@@ -1234,7 +1343,7 @@ function addRoundRail() {
   }
   for (const m of railMeshes(bars, posts)) { scene.add(m); arena.objs.push(m); }
 }
-const insideArena = (x, z, margin = 0) => arena.custom ? Math.abs(x) < ARENA / 2 - margin && Math.abs(z) < ARENA / 2 - margin
+const insideArena = (x, z, margin = 0) => arena.custom ? Math.abs(x) < GRID_HALF - margin && Math.abs(z) < GRID_HALF - margin
   : !arena.round || Math.hypot(x, z) < WALL_R - margin;
 const STATIC = 0xD9D2C3;
 for (const s of [-1, 1]) {
@@ -1803,6 +1912,7 @@ function updatePickups() {   // host / solo
       if (q.kind === 'hp' && (pl.hp >= MAX_HP || arena.mode === 'knockoff')) continue;   // only grab health if it helps
       if (q.kind === 'fly' && (pl.flyLeft || 0) >= FLY_TIME - 0.05) continue;            // wings already full: leave them
       if (q.kind === 'gren' && (pl.grenStock || 0) >= GREN_PACK) continue;              // grenade pack already full
+      if (q.kind === 'missile' && (pl.missiles || 0) > 0) continue;                      // already carrying a missile
       grantPickup(pl, q.kind);
       q.readyAt = matchTime + PICKUP_RESPAWN;
       break;
@@ -1876,7 +1986,7 @@ function drawSkyLife(dt) {
 }
 
 // ================= Game state =================
-const settings = { lives: 3, bots: 3, skill: 0, mode: 'elim', name: 'Player', arena: '', kills: 10, teams: false };
+const settings = { lives: 3, bots: 3, skill: 0, mode: 'elim', name: 'Player', arena: '', kills: 10, caps: 3, teams: false };
 // Teams (2 v 2): team of each color slot. The host can move people between teams while waiting to start.
 const teams = { on: false, of: [0, 1, 0, 1] };
 const TEAM_NAMES = ['Team A', 'Team B'];
@@ -1884,6 +1994,8 @@ const TEAM_COLORS = [0xFFC61A, 0xFF5FA8];   // jerseys: yellow (A), pink (B)
 const sameTeam = (a, b) => teams.on && a !== b && a >= 0 && b >= 0 && teams.of[a] === teams.of[b];
 const foes = (a, b) => a !== b && !sameTeam(a, b);
 const endlessLives = () => arena.mode === 'koth' || arena.mode === 'ffa' || arena.mode === 'ctf';   // respawn forever
+let capTarget = 3;   // Capture the flag: captures to win (host's setting)
+const caps = [0, 0, 0, 0], teamCaps = [0, 0];   // flags brought home so far
 let killTarget = 10;   // Free for all: kills to win (host's setting, sent to everyone)
 try { const n = localStorage.getItem('botgliders-name') || localStorage.getItem('shiftarena-name'); if (n) settings.name = cleanName(n); } catch (e) {}   // keeps your name from before the rename
 let players = [];
@@ -1901,7 +2013,7 @@ const canAct = () => state === 'play' || state === 'over';   // after a win ever
 // While waiting for the host to start, everyone stands on a slowly turning pedestal in a spotlight. When the
 // game starts the pedestals shrink away and everyone parachutes down. The spotlight is faked with a glowing
 // cone and a pool of light (real lights would make every pixel of the scene more expensive to draw).
-const PED_H = 0.5;
+const PED_H = 0.14;   // a thin disc on a narrow pole that reaches down into the floor below
 const pedBeamTex = (() => {
   const c = document.createElement('canvas'); c.width = 4; c.height = 128;
   const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 128);
@@ -1919,22 +2031,27 @@ const pedPoolTex = (() => {
 const pedBeamGeo = new THREE.CylinderGeometry(0.22, 1.05, 7, 24, 1, true).translate(0, 3.5, 0);
 function makePedestal(color) {
   const g = new THREE.Group(), spin = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.28, PED_H, 40), toon(0xF2EDE4));   // 50% wider than at first
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.16, PED_H, 40), toon(0xF2EDE4));
   base.position.y = -PED_H / 2; base.castShadow = base.receiveShadow = true;
   const rim = new THREE.Mesh(new THREE.TorusGeometry(1.09, 0.06, 8, 48), toon(0xF5C542));
   rim.rotation.x = Math.PI / 2; rim.position.y = -0.03;
   const top = new THREE.Mesh(new THREE.CircleGeometry(0.95, 40), toon(color));
   top.rotation.x = -Math.PI / 2; top.position.y = 0.005;
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, PED_H * 0.8, 0.02), toon(color));   // shows it turning
-  stripe.position.set(0, -PED_H / 2, 1.2);
-  spin.add(base, rim, top, stripe);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, PED_H * 0.8, 0.03), toon(color));   // shows it turning
+  stripe.position.set(0, -PED_H / 2, 1.14);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 0.16, 16), toon(0xF5C542));   // where the pole meets the disc
+  hub.position.y = -PED_H - 0.08;
+  spin.add(base, rim, top, stripe, hub);
+  // the pole: 1 m long, stretched each frame to reach the floor under the pedestal
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 12).translate(0, -0.5, 0), toon(0xC9C2B4));
+  pole.position.y = -PED_H; pole.castShadow = true;
   const add = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false };
   const beam = new THREE.Mesh(pedBeamGeo, new THREE.MeshBasicMaterial({ map: pedBeamTex, side: THREE.DoubleSide, ...add }));
   const pool = new THREE.Mesh(new THREE.CircleGeometry(1.0, 32), new THREE.MeshBasicMaterial({ map: pedPoolTex, ...add }));
   pool.rotation.x = -Math.PI / 2; pool.position.y = 0.02;
   beam.renderOrder = pool.renderOrder = 3;
-  g.add(spin, beam, pool);
-  g.userData = { spin, beam, pool, k: 0 };
+  g.add(spin, pole, beam, pool);
+  g.userData = { spin, pole, beam, pool, k: 0 };
   scene.add(g);
   return g;
 }
@@ -1949,6 +2066,9 @@ function drawPedestals(dt) {
     if (!pl.ped.visible) continue;
     if (show) pl.ped.position.copy(pl.mesh.position);
     u.spin.scale.setScalar(Math.max(0.01, u.k));
+    const pp = pl.ped.position, fl = floorBelow(pp.x, pp.z, pp.y - 0.2);   // down into the square below (or out of sight if there's none)
+    const len = Math.max(0.01, (Number.isFinite(fl) ? pp.y - fl : 12) - PED_H + 0.15);
+    u.pole.scale.set(Math.max(0.01, u.k), len, Math.max(0.01, u.k));
     u.spin.rotation.y = pl.mesh.rotation.y;
     u.beam.material.opacity = u.pool.material.opacity = u.k * (isNight ? 1 : 0.55);
     u.beam.visible = pl.slot !== mySlot;   // your own beam would be right in front of the camera
@@ -1974,7 +2094,7 @@ function startMatch(humanSlots) {
   clearPlayers();
   if (role !== 'client') {
     teams.on = settings.teams; teams.of = [0, 1, 0, 1];   // teams: A = teal + blue, B = orange + purple (the host can swap people)
-    killTarget = settings.kills;
+    killTarget = settings.kills; capTarget = settings.caps;
   }
   const botCount = teams.on ? 4 - humanSlots.length : Math.min(settings.bots, 4 - humanSlots.length);   // teams are always 2 v 2
   for (const slot of humanSlots) { const pl = makePlayer(slot, false); setName(pl, humanName(slot)); players.push(pl); }
@@ -2173,7 +2293,7 @@ function addFlag(slot) {
   return f;
 }
 function resetFlags() {   // host / solo: one flag per player in the match, at its spot
-  clearFlags();
+  clearFlags(); caps.fill(0); teamCaps.fill(0);
   if (arena.mode !== 'ctf' || !arenaHasFlags(arena.data)) return;
   for (const p of players) {
     const f = addFlag(p.slot);
@@ -2202,7 +2322,12 @@ function stepFlags() {
       const [bx, bz] = arena.spawns[f.slot], by = surfaceY(bx, bz);
       if (Math.hypot(c.pos.x - bx, c.pos.z - bz) < BASE_R && Math.abs(c.pos.y - by) < 1.5) {   // home!
         f.home = true; f.carrier = -1; f.x = bx; f.y = by; f.z = bz;
-        if (c.slot === mySlot) flash(teams.on ? 'Flag home!' : 'Flag home!');
+        if (!teams.on) {   // one capture; the flag goes back to its spot for the next run
+          caps[f.slot]++;
+          if (caps[f.slot] >= capTarget) { state = 'over'; winner = f.slot; overAt = matchTime; return; }
+          f.home = false; f.x = f.hx; f.y = f.hy; f.z = f.hz;
+          if (c.slot === mySlot) flash(`Capture! ${caps[f.slot]} / ${capTarget}`);
+        } else if (c.slot === mySlot) flash('Flag home!');
       }
       continue;
     }
@@ -2218,11 +2343,13 @@ function stepFlags() {
   if (teams.on) {
     for (const t of [0, 1]) {
       const mine = flags.filter((f) => teams.of[f.slot] === t);
-      if (mine.length && mine.every((f) => f.home)) { state = 'over'; winner = 10 + t; overAt = matchTime; return; }
+      if (!mine.length || !mine.every((f) => f.home)) continue;
+      teamCaps[t]++;   // both flags home: one team capture
+      if (teamCaps[t] >= capTarget) { state = 'over'; winner = 10 + t; overAt = matchTime; return; }
+      for (const f of mine) { f.home = false; f.x = f.hx; f.y = f.hy; f.z = f.hz; }
+      const me = localPlayer();
+      if (me && teams.of[me.slot] === t) flash(`Team capture! ${teamCaps[t]} / ${capTarget}`);
     }
-  } else {
-    const f = flags.find((q) => q.home);
-    if (f) { state = 'over'; winner = f.slot; overAt = matchTime; }
   }
 }
 function drawFlags() {
@@ -2525,13 +2652,14 @@ function sampleHist(pl, t, out) {
 // ================= Collision =================
 const E = 1e-4;
 function overlaps(px, py, pz, s) {
+  if (s.discR && px * px + pz * pz > s.discR * s.discR) return false;
   if (!(px + PLAYER_R > s.min.x + E && px - PLAYER_R < s.max.x - E &&
         pz + PLAYER_R > s.min.z + E && pz - PLAYER_R < s.max.z - E &&
         py + PLAYER_H > s.min.y + E && py < s.max.y - E)) return false;
   return !s.poly || convexNearest(s.poly, px, pz).d < PLAYER_R - E;   // slanted prism: round body vs its outline
 }
 // (x, z) over the solid's footprint?
-const footIn = (s, x, z) => x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && (!s.poly || inConvex(s.poly, x, z));
+const footIn = (s, x, z) => (!s.discR || x * x + z * z < s.discR * s.discR) && x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && (!s.poly || inConvex(s.poly, x, z));
 function blockedAt(px, py, pz) {
   for (const s of solids) if (overlaps(px, py, pz, s)) return true;
   return false;
@@ -2662,13 +2790,14 @@ function stepPlayer(pl, dt) {
       pl.rampVy = 0;
     }
   }
-  if (arena.custom) {   // square wall, infinitely tall
-    const lim = ARENA / 2 - PLAYER_R;
+  if (arena.custom) {   // fences around islands (walking), and the edge of the grid (everyone)
+    fenceClamp(pl);
+    const lim = GRID_HALF - PLAYER_R;
     if (p.x > lim) { p.x = lim; if (v.x > 0) v.x = 0; } else if (p.x < -lim) { p.x = -lim; if (v.x < 0) v.x = 0; }
     if (p.z > lim) { p.z = lim; if (v.z > 0) v.z = 0; } else if (p.z < -lim) { p.z = -lim; if (v.z < 0) v.z = 0; }
   }
-  if (arena.round) {   // round wall, treated as infinitely tall so nothing can be blown over it
-    const r = Math.hypot(p.x, p.z), maxR = WALL_R - PLAYER_R;
+  if (arena.round) {   // round rail: walking (or blown about) you stay in; flying or gliding takes you over it
+    const r = Math.hypot(p.x, p.z), maxR = overFence(pl) || Math.hypot(pl.prev.x, pl.prev.z) > WALL_R ? WALL_R + 20 : WALL_R - PLAYER_R;
     if (r > maxR) {
       const nx = p.x / r, nz = p.z / r;
       p.x = nx * maxR; p.z = nz * maxR;
@@ -2695,8 +2824,18 @@ function botCanSee(pl, o) {
 // The arena is sampled into 1 m squares (floor height, or "no floor" for holes / outside). The grid is
 // refreshed a slice at a time (lifts and covers move), and each bot plans a path a little at a time:
 // a new plan about once a second, at most a few hundred squares looked at per step.
-const NAV_N = 50, NAV_CELL = 1, NAV_X0 = -25, NAV_COUNT = NAV_N * NAV_N, NAV_UP = 1.05;   // a 1-level step is fine, anything taller needs a ramp
-const nav = { h: new Float32Array(NAV_COUNT).fill(NaN), back: new Float32Array(NAV_COUNT), near: new Uint8Array(NAV_COUNT), next: 0, key: '', ready: false, again: 0 };
+const NAV_CELL = 1, NAV_UP = 1.05, NAV_MAX = 82, NAV_ALLOC = NAV_MAX * NAV_MAX;   // a 1-level step is fine, anything taller needs a ramp
+let NAV_N = 50, NAV_X0 = -25, NAV_COUNT = NAV_N * NAV_N;   // the grid covers the arena's floor (custom arenas: just the part with islands)
+function navDims() {
+  NAV_N = 50; NAV_X0 = -25;
+  if (arena.custom && arena.data) {
+    const [i0, j0, i1, j1] = floorBox(arena.data);
+    const lo = Math.floor(-GRID_HALF + Math.min(i0, j0) * GRID_CELL - 1), hi = Math.ceil(-GRID_HALF + (Math.max(i1, j1) + 1) * GRID_CELL + 1);
+    NAV_X0 = lo; NAV_N = Math.min(NAV_MAX, hi - lo);
+  }
+  NAV_COUNT = NAV_N * NAV_N;
+}
+const nav = { h: new Float32Array(NAV_ALLOC).fill(NaN), back: new Float32Array(NAV_ALLOC), near: new Uint8Array(NAV_ALLOC), next: 0, key: '', ready: false, again: 0 };
 const navCx = (k) => NAV_X0 + ((k % NAV_N) + 0.5) * NAV_CELL;
 const navCz = (k) => NAV_X0 + (Math.floor(k / NAV_N) + 0.5) * NAV_CELL;
 function navCell(x, z) {
@@ -2712,7 +2851,7 @@ function navSample(k) {
   return Number.isFinite(f) && f > arena.fallY + 2 ? f : NaN;
 }
 function navTick(budget) {   // host: refresh the grid a slice at a time
-  if (nav.key !== arena.key) { nav.key = arena.key; nav.next = 0; nav.ready = false; nav.again = 0; }
+  if (nav.key !== arena.key) { nav.key = arena.key; nav.next = 0; nav.ready = false; nav.again = 0; navDims(); nav.h.fill(NaN); }
   if (nav.next >= NAV_COUNT) { if (performance.now() < nav.again) return; nav.next = 0; }
   const end = Math.min(NAV_COUNT, nav.next + budget);
   for (let k = nav.next; k < end; k++) nav.back[k] = navSample(k);
@@ -2756,7 +2895,7 @@ function navEdge(a, b) {
 const NAV_NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
 function navHeur(k, g) { return Math.hypot(navCx(k) - navCx(g), navCz(k) - navCz(g)); }
 function navStart(b, sx, sz, gx, gz) {
-  const S = b.nav || (b.nav = { g: new Float32Array(NAV_COUNT), came: new Int32Array(NAV_COUNT), seen: new Uint32Array(NAV_COUNT), closed: new Uint32Array(NAV_COUNT), air: new Float32Array(NAV_COUNT), gen: 0, hk: [], hf: [] });
+  const S = b.nav || (b.nav = { g: new Float32Array(NAV_ALLOC), came: new Int32Array(NAV_ALLOC), seen: new Uint32Array(NAV_ALLOC), closed: new Uint32Array(NAV_ALLOC), air: new Float32Array(NAV_ALLOC), gen: 0, hk: [], hf: [] });
   S.fly = navFly;
   S.maxAir = navFlyRange;   // longest stretch of open air this bot can fly across
   const sc = navCell(sx, sz);
@@ -2824,7 +2963,10 @@ function navStep(b, budget) {   // look at up to `budget` squares of this bot's 
       }
     }
   }
-  if (!S.hk.length) navFinish(b, S.bestK);   // can't get there: go as close as possible
+  if (!S.hk.length) {   // can't get there: go as close as possible (and, on foot, think about getting wings)
+    if (S.bestK !== S.goal && !S.fly) b.wantWingsUntil = matchTime + 10;
+    navFinish(b, S.bestK);
+  }
   navFly = false;
 }
 // straight line from (x, z) to square k: on walkable squares, away from edges, no climb too steep
@@ -2877,6 +3019,18 @@ function pickWanderPoint(b) {
   }
   b.wx = 0; b.wz = 0; b.wanderUntil = matchTime + 3;
 }
+// Somewhere it can't walk to (another island): go get wings first, if there are any up
+function botWingsGoal(pl) {
+  const b = pl.bot;
+  if (!(matchTime < (b.wantWingsUntil || 0)) || pl.flyLeft > 1.2) return null;
+  let best = null, bd = 1e9;
+  for (const q of pickups) {
+    if (q.kind !== 'fly' || !(q.up ?? true) || matchTime < (q.readyAt || 0)) continue;
+    const d = Math.hypot(q.x - pl.pos.x, q.z - pl.pos.z);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best ? [best.x, best.z, false] : null;
+}
 // Where a bot is headed for the game type (null = just hunt): [x, z, hold there?]
 function botGoal(pl) {
   if (isKoth()) { const [hx, hz] = hillPos(koth.elapsed); return [hx, hz, true]; }
@@ -2919,7 +3073,10 @@ function thinkBot(pl, dt) {
 
   let wantYaw, navMove = null, navSpeed = 1, onRoute = false;   // onRoute: following a planned path (it may step off ledges)
   inp.x = 0; inp.fire = false; inp.jump = false;
-  const goal = botGoal(pl);
+  const goal = botWingsGoal(pl) || botGoal(pl);
+  // wings on and a fence in the way: hop it (in the air with fly time, fences don't stop you)
+  if (pl.grounded && pl.flyLeft > 0.4 && matchTime - (pl.fenceAt ?? -9) < 0.25) inp.jumpSeq = (inp.jumpSeq | 0) + 1;
+  if (pl.grounded && arena.custom) { b.safeX = p.x; b.safeZ = p.z; }   // last place it stood (to glide back to)
   if (goal) {
     // King of the hill: always make for the hill (or stay on it). Capture the flag: go get your flag, then
     // take it home. Shoot anyone you can see on the way.
@@ -3032,7 +3189,7 @@ function thinkBot(pl, dt) {
   }
   // Falling over a hole: glide back toward the middle
   if (!pl.grounded && p.y < 0.5 && !groundAt(p.x, p.z, p.y) && !(pl.flying && pl.flyLeft > 0.3)) {
-    wantYaw = yawToCenter(p.x, p.z); inp.z = 1; inp.x = 0; inp.jump = true;
+    wantYaw = b.safeX !== undefined ? Math.atan2(-(b.safeX - p.x), -(b.safeZ - p.z)) : yawToCenter(p.x, p.z); inp.z = 1; inp.x = 0; inp.jump = true;
   }
   const d = angleDiff(wantYaw, pl.yaw);
   pl.yaw += Math.max(-sk.turn * dt, Math.min(sk.turn * dt, d));
@@ -3245,6 +3402,11 @@ function updateGrenades(dt) {
       if (solidAt(tmpG.set(p.x, oy + GREN_BALL, p.z))) { p.z = oz; v.z *= -GREN_BOUNCE; g.landAt ??= matchTime; }
     }
     // the edge of the arena: bounce off the rail (Knock-off has open edges: it falls off)
+    const fc = arena.fence && p.y < surfaceY(ox, oz) + RAIL_H ? fenceCross(ox, oz, p.x, p.z) : '';
+    if (fc) {
+      if (fc.includes('x')) { p.x = ox; v.x *= -GREN_BOUNCE; }
+      if (fc.includes('z')) { p.z = oz; v.z *= -GREN_BOUNCE; }
+    }
     if (arena.mode !== 'knockoff' && !insideArena(p.x, p.z, 0.3)) {
       if (!insideArena(p.x, oz, 0.3)) { p.x = ox; v.x *= -GREN_BOUNCE; }
       if (!insideArena(ox, p.z, 0.3)) { p.z = oz; v.z *= -GREN_BOUNCE; }
@@ -3492,7 +3654,7 @@ function stepMissile(s, dt) {   // returns true when it's done
   }
   const sol = solidAt(s.pos);
   if (sol) { damageAt(s.pos); missileBoom(s, null); return true; }
-  if ((arena.custom && (Math.abs(s.pos.x) > ARENA / 2 || Math.abs(s.pos.z) > ARENA / 2)) || (arena.round && Math.hypot(s.pos.x, s.pos.z) > WALL_R)) { missileBoom(s, null); return true; }
+  if ((arena.custom && (Math.abs(s.pos.x) > GRID_HALF || Math.abs(s.pos.z) > GRID_HALF)) || (arena.round && Math.hypot(s.pos.x, s.pos.z) > WALL_R)) { missileBoom(s, null); return true; }
   if (matchTime - s.born > MISSILE_LIFE) { missileBoom(s, null); return true; }
   return s.pos.y < arena.fallY;
 }
@@ -3519,8 +3681,8 @@ function stepLaser(s, dt) {
       if (lzPrev.x <= sol.min.x || lzPrev.x >= sol.max.x) nx = 1;
       else if (lzPrev.z <= sol.min.z || lzPrev.z >= sol.max.z) nz = 1;
       else ny = 1;
-    } else if (arena.custom && (Math.abs(s.pos.x) > ARENA / 2 || Math.abs(s.pos.z) > ARENA / 2)) {
-      if (Math.abs(s.pos.x) > ARENA / 2) nx = 1; else nz = 1;
+    } else if (arena.custom && (Math.abs(s.pos.x) > GRID_HALF || Math.abs(s.pos.z) > GRID_HALF)) {
+      if (Math.abs(s.pos.x) > GRID_HALF) nx = 1; else nz = 1;
     } else if (arena.round && Math.hypot(s.pos.x, s.pos.z) > WALL_R) {
       const r = Math.hypot(s.pos.x, s.pos.z);
       const ux = s.pos.x / r, uz = s.pos.z / r, d = s.vel.x * ux + s.vel.z * uz;
@@ -3596,8 +3758,8 @@ function step(dt) {
     else {
       const q = pl.pos;
       const broken = !Number.isFinite(q.x + q.y + q.z) || q.y > Math.max(40, arena.top + 40) ||
-        (arena.round && Math.hypot(q.x, q.z) > WALL_R + 0.5) ||
-        (arena.custom && (Math.abs(q.x) > ARENA / 2 + 0.5 || Math.abs(q.z) > ARENA / 2 + 0.5)) ||
+        (arena.round && Math.hypot(q.x, q.z) > WALL_R + 21) ||
+        (arena.custom && (Math.abs(q.x) > GRID_HALF + 0.5 || Math.abs(q.z) > GRID_HALF + 0.5)) ||
         (!arena.round && !arena.custom && (Math.abs(q.x) > ARENA / 2 + 8 || Math.abs(q.z) > ARENA / 2 + 8));
       if (broken) placeAtSpawn(pl, true);
     }
@@ -3671,31 +3833,55 @@ document.getElementById('ptrTog').checked = ptrsOn;
 document.getElementById('ptrTog').addEventListener('change', (e) => { ptrsOn = e.target.checked; try { localStorage.setItem('botgliders-ptrs', ptrsOn ? 'on' : 'off'); } catch (err) {} });
 const ptrEls = [];
 const ptrV = new THREE.Vector3(), ptrF = new THREE.Vector3();
+const flagPtrEls = [];
+function borderSpot(x, y, z, inset) {   // null when on screen, else where on the border it sits and which way it points
+  ptrV.set(x, y, z).project(camera);
+  if (ptrV.z < 1 && Math.abs(ptrV.x) < 0.92 && Math.abs(ptrV.y) < 0.9) return null;
+  const dx = x - camera.position.x, dz = z - camera.position.z;
+  const a = Math.atan2(ptrF.x * dz - ptrF.z * dx, ptrF.x * dx + ptrF.z * dz);   // + = to the right
+  const W = innerWidth, H = innerHeight, mx = W / 2 - inset, my = H / 2 - inset;
+  const ux = Math.sin(a), uy = -Math.cos(a), t = Math.min(mx / (Math.abs(ux) || 1e-6), my / (Math.abs(uy) || 1e-6));
+  return { a, x: W / 2 + ux * t, y: H / 2 + uy * t };
+}
+const ARROW_SVG = '<svg viewBox="0 0 22 22"><path d="M11 1 L20 19 L11 14 L2 19 Z" stroke="#1E2A38" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 function drawOppPointers() {
-  const me = localPlayer(), show = ptrsOn && me && (state === 'play' || state === 'over') && !B.on;
+  const me = localPlayer(), live = me && (state === 'play' || state === 'over') && !B.on;
   camera.getWorldDirection(ptrF); ptrF.y = 0; ptrF.normalize();
   let n = 0;
-  if (show) for (const o of players) {
+  if (live && ptrsOn) for (const o of players) {
     if (o === me || !o.alive || !o.mesh.visible || !foes(o.slot, me.slot)) continue;
-    ptrV.copy(o.mesh.position); ptrV.y += 1; ptrV.project(camera);
-    if (ptrV.z < 1 && Math.abs(ptrV.x) < 0.92 && Math.abs(ptrV.y) < 0.9) continue;   // on screen: no pointer
-    const dx = o.mesh.position.x - camera.position.x, dz = o.mesh.position.z - camera.position.z;
-    const a = Math.atan2(ptrF.x * dz - ptrF.z * dx, ptrF.x * dx + ptrF.z * dz);   // + = to the right
-    // from the screen's middle out to a border inset a little from the edges
-    const W = innerWidth, H = innerHeight, mx = W / 2 - 26, my = H / 2 - 26;
-    const ux = Math.sin(a), uy = -Math.cos(a), t = Math.min(mx / (Math.abs(ux) || 1e-6), my / (Math.abs(uy) || 1e-6));
+    const sp = borderSpot(o.mesh.position.x, o.mesh.position.y + 1, o.mesh.position.z, 26);
+    if (!sp) continue;   // on screen: no pointer
     let el = ptrEls[n];
     if (!el) {
-      el = document.createElement('div'); el.className = 'oppPtr';
-      el.innerHTML = '<svg viewBox="0 0 22 22"><path d="M11 1 L20 19 L11 14 L2 19 Z" stroke="#1E2A38" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      el = document.createElement('div'); el.className = 'oppPtr'; el.innerHTML = ARROW_SVG;
       document.getElementById('oppPtrs').appendChild(el); ptrEls.push(el);
     }
     el.style.display = 'block';
-    el.style.transform = `translate(${(W / 2 + ux * t).toFixed(1)}px, ${(H / 2 + uy * t).toFixed(1)}px) rotate(${a.toFixed(3)}rad)`;
+    el.style.transform = `translate(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px) rotate(${sp.a.toFixed(3)}rad)`;
     el.querySelector('path').setAttribute('fill', COLOR_CSS[o.slot]);
     n++;
   }
   for (let k = n; k < ptrEls.length; k++) ptrEls[k].style.display = 'none';
+  // Capture the flag: a flag pointer to each dropped flag you can pick up (always on)
+  let m = 0;
+  if (live && arena.mode === 'ctf') for (const f of flags) {
+    if (f.home || f.carrier >= 0 || !canCarry(me, f) || Math.hypot(f.x - f.hx, f.z - f.hz) < 0.5) continue;   // only dropped ones
+    const sp = borderSpot(f.x, f.y + 1.2, f.z, 34);
+    if (!sp) continue;
+    let el = flagPtrEls[m];
+    if (!el) {
+      el = document.createElement('div'); el.className = 'flagPtr';
+      el.innerHTML = '<div class="arr">' + ARROW_SVG + '</div><svg class="fic" viewBox="0 0 22 22"><path d="M5 2 V21" stroke="#1E2A38" stroke-width="2.2" stroke-linecap="round"/><path d="M6 3 L19 7.5 L6 12 Z" stroke="#1E2A38" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+      document.getElementById('oppPtrs').appendChild(el); flagPtrEls.push(el);
+    }
+    el.style.display = 'block';
+    el.style.transform = `translate(${sp.x.toFixed(1)}px, ${sp.y.toFixed(1)}px)`;
+    el.querySelector('.arr').style.transform = `rotate(${sp.a.toFixed(3)}rad) translateY(-17px)`;
+    el.querySelectorAll('path').forEach((q, i) => { if (i !== 1) q.setAttribute('fill', COLOR_CSS[f.slot]); });
+    m++;
+  }
+  for (let k = m; k < flagPtrEls.length; k++) flagPtrEls[k].style.display = 'none';
 }
 function updateAim(me) {
   camera.updateMatrixWorld();
@@ -4034,6 +4220,7 @@ document.querySelectorAll('.stepper button').forEach((b) => {
     const k = b.dataset.k, d = +b.dataset.d;
     if (k === 'lives') settings.lives = Math.max(1, Math.min(9, settings.lives + d));
     if (k === 'kills') { const i = KILL_STEPS.indexOf(settings.kills); settings.kills = KILL_STEPS[Math.max(0, Math.min(KILL_STEPS.length - 1, (i < 0 ? 2 : i) + d))]; $('killsVal').textContent = settings.kills; }
+    if (k === 'caps') { settings.caps = Math.max(1, Math.min(10, settings.caps + d)); $('capsVal').textContent = settings.caps; }
     if (k === 'bots') settings.bots = Math.max(0, Math.min(3, settings.bots + d));
     if (k === 'skill') settings.skill = Math.max(0, Math.min(BOT_SKILLS.length - 1, settings.skill + d));
     $('skillVal').textContent = BOT_SKILLS[settings.skill].name;
@@ -4046,7 +4233,7 @@ function hideMenu() { if (document.activeElement) document.activeElement.blur();
 const MODE_DESC = {
   elim: 'Elimination: shoot others until their health runs out. Last one standing wins.',
   ffa: 'Free for all: every knock-out is a kill. Unlimited respawns. First to the kill target wins.',
-  ctf: 'Capture the flag: find the flag in your color and carry it home to your spawn. First flag home wins.',
+  ctf: 'Capture the flag: find the flag in your color and carry it home to your spawn. Each trip home is a capture; most captures to the target wins.',
   knockoff: 'Knock-off: push everyone into the holes. Last one standing wins.',
   koth: 'King of the hill: stand on the hill to build up time. Most hill time after 3 minutes wins the crown.',
 };
@@ -4148,6 +4335,7 @@ function refreshModeUi() {
   $('modeDesc').textContent = MODE_DESC[settings.mode] || '';
   $('livesRow').style.display = settings.mode === 'elim' || settings.mode === 'knockoff' ? '' : 'none';
   $('killsRow').style.display = settings.mode === 'ffa' ? '' : 'none';
+  $('capsRow').style.display = settings.mode === 'ctf' ? '' : 'none';
   $('botsRow').style.display = settings.teams ? 'none' : '';   // teams: bots fill up to 2 v 2
   $('teamsTog').textContent = settings.teams ? 'On' : 'Off';
   $('teamsTog').style.background = settings.teams ? '#2BB3A8' : '';
@@ -4199,7 +4387,7 @@ function flash(text) { const b = $('banner'); b.textContent = text; b.style.disp
 function playerTag(p) {
   if (isKoth()) return `${onHill(p) ? '▲ ' : ''}${fmtTime(p.hill || 0)}`;
   if (arena.mode === 'ffa') return `${p.kills || 0} / ${killTarget}`;
-  if (arena.mode === 'ctf') { const f = flags.find((q) => q.slot === p.slot); return f && f.home ? '✓ home' : flags.some((q) => q.carrier === p.slot) ? '🚩' : ''; }
+  if (arena.mode === 'ctf') { const f = flags.find((q) => q.slot === p.slot); return `${flags.some((q) => q.carrier === p.slot) ? '🚩 ' : ''}${caps[p.slot]} / ${capTarget}`; }
   return p.lives > 0 ? '●'.repeat(p.lives) : 'out';
 }
 // One score per team: lives left, kills, hill time, or flags brought home
@@ -4207,7 +4395,7 @@ function teamTag(t) {
   const mem = players.filter((p) => teams.of[p.slot] === t);
   if (isKoth()) return fmtTime(teamSum(t, (p) => p.hill));
   if (arena.mode === 'ffa') return `${teamSum(t, (p) => p.kills)} / ${killTarget}`;
-  if (arena.mode === 'ctf') { const fl = flags.filter((f) => teams.of[f.slot] === t); return `🚩 ${fl.filter((f) => f.home).length} / ${fl.length}`; }
+  if (arena.mode === 'ctf') { const fl = flags.filter((f) => teams.of[f.slot] === t); return `${teamCaps[t]} / ${capTarget}${fl.some((f) => f.home) ? ' · 🚩 ' + fl.filter((f) => f.home).length + '/' + fl.length : ''}`; }
   const lives = mem.reduce((s, p) => s + Math.max(0, p.lives), 0);
   return lives > 0 ? '●'.repeat(lives) : 'out';
 }
@@ -4553,7 +4741,7 @@ function packSnapshot() {
     dy: dynamics.map((d) => [d.up ? 1 : 0, r2(d.from), r2(d.to), r2(d.t0), d.hp]),
     kh: isKoth() ? [r2(koth.fromX), r2(koth.fromZ), r2(koth.toX), r2(koth.toZ), r2(koth.moveT0), r2(koth.elapsed), r2(koth.nextMove), r2(koth.fromY || 0), r2(koth.toY || 0)] : null,
     nm: players.map((p) => p.name),
-    tm: [teams.on ? 1 : 0, ...teams.of], kt: killTarget, nt: isNight ? 1 : 0,
+    tm: [teams.on ? 1 : 0, ...teams.of], kt: killTarget, ct: capTarget, cp: [...caps, ...teamCaps], nt: isNight ? 1 : 0,
     fl: flags.map((f) => [f.slot, r2(f.x), r2(f.y), r2(f.z), f.carrier, f.home ? 1 : 0]),
   };
 }
@@ -4601,6 +4789,17 @@ function applySnapshotStructure(d) {
   }
   if (Array.isArray(d.tm)) { teams.on = !!d.tm[0]; for (let k = 0; k < 4; k++) teams.of[k] = d.tm[k + 1] ? 1 : 0; }
   if (d.kt) killTarget = d.kt;
+  if (d.ct) capTarget = d.ct;
+  if (Array.isArray(d.cp)) {
+    const me = localPlayer();
+    if (me && state === 'play') {
+      if (!teams.on && d.cp[me.slot] > caps[me.slot] && d.cp[me.slot] < capTarget) flash(`Capture! ${d.cp[me.slot]} / ${capTarget}`);
+      const t = teams.of[me.slot];
+      if (teams.on && d.cp[4 + t] > teamCaps[t] && d.cp[4 + t] < capTarget) flash(`Team capture! ${d.cp[4 + t]} / ${capTarget}`);
+    }
+    for (let k = 0; k < 4; k++) caps[k] = d.cp[k] || 0;
+    teamCaps[0] = d.cp[4] || 0; teamCaps[1] = d.cp[5] || 0;
+  }
   if (d.nt !== undefined && !!d.nt !== isNight) { nightPick = !!d.nt; setNight(nightPick, arena.data); }   // the host's day/night pick
   if (Array.isArray(d.fl)) {   // flags: same list as the host, in the same order
     while (flags.length > d.fl.length) scene.remove(flags.pop().mesh);
@@ -5155,7 +5354,7 @@ function rulesFor(mode) {
   if (mode === 'ffa') return ['Shoot to drain <b>health</b>. Every knock-out is a <b>kill</b> for whoever hit them. Unlimited respawns.',
     T ? `<b>Teams:</b> kills add up. <b>First team to ${killTarget} kills wins.</b>` : `<b>First to ${killTarget} kills wins.</b>`, ...extras];
   if (mode === 'ctf') return ['Find the <b>flag in your color</b> and carry it to your <b>base</b> (your spawn pad). Knocked out while carrying it: it drops right there.',
-    T ? '<b>Teams:</b> bring both of your team\'s flags home, each to its own color\'s base. <b>First team wins.</b>' : '<b>First flag home wins.</b>', ...extras];
+    T ? `<b>Teams:</b> bring both of your team's flags home, each to its own color's base, for one capture. <b>First team to ${capTarget} wins.</b>` : `<b>First to ${capTarget} capture${capTarget > 1 ? 's' : ''} wins.</b>`, ...extras];
   return [`Shoot to drain <b>health</b>${lives}.`, T ? '<b>Teams:</b> lives add up. <b>Last team standing wins.</b>' : '<b>Last one standing wins.</b>', ...extras];
 }
 let rulesKey = '';
@@ -5168,7 +5367,7 @@ function updateRulesBox(show) {
   box.style.display = show ? 'block' : 'none';
   if (!show) return;
   box.classList.toggle('showRules', rulesOn);
-  const key = arena.mode + '|' + role + '|' + settings.lives + '|' + pickups.length + '|' + teams.on + '|' + killTarget;
+  const key = arena.mode + '|' + role + '|' + settings.lives + '|' + pickups.length + '|' + teams.on + '|' + killTarget + '|' + capTarget;
   if (key !== rulesKey) {
     rulesKey = key;
     $('rulesTitle').textContent = MODE_TITLE[arena.mode] || 'Bot Gliders';
@@ -5209,13 +5408,13 @@ bScene.background = new THREE.Color(0xbfe6f5);
 const bCam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 400);
 bScene.add(new THREE.HemisphereLight(0xffffff, 0x9a8f7a, 1.2));
 const bSun = new THREE.DirectionalLight(0xffffff, 1.3); bSun.position.set(14, 30, 10); bScene.add(bSun);
-const bHolePlane = new THREE.Mesh(new THREE.PlaneGeometry(ARENA, ARENA), new THREE.MeshBasicMaterial({ color: 0x2a3340 }));
+const bHolePlane = new THREE.Mesh(new THREE.PlaneGeometry(GRID_HALF * 2, GRID_HALF * 2), new THREE.MeshBasicMaterial({ color: 0x2a3340 }));
 bHolePlane.rotation.x = -Math.PI / 2; bHolePlane.position.y = TERRAIN_BOTTOM; bScene.add(bHolePlane);
 { // low walls so it looks like the arena
   const wm = new THREE.MeshBasicMaterial({ color: 0x9ccfe0, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false });
   for (const rotY of [0, Math.PI / 2]) for (const sgn of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(ARENA, 5), wm);
-    w.rotation.y = rotY; w.position.set(rotY ? sgn * ARENA / 2 : 0, -0.5, rotY ? 0 : sgn * ARENA / 2);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(GRID_HALF * 2, 5), wm);
+    w.rotation.y = rotY; w.position.set(rotY ? sgn * GRID_HALF : 0, -0.5, rotY ? 0 : sgn * GRID_HALF);
     bScene.add(w);
   }
 }
@@ -5247,11 +5446,22 @@ function bRebuild(quiet = false) {
   for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
     if (B.data.h[cellIdx(i, j)] === HOLE && !B.data.ramps[cellIdx(i, j)]) continue;
     const [a, b, c, d] = cornerLevels(B.data, i, j).map((v) => v * LEVEL_M + 0.02);
-    const x0 = -ARENA / 2 + i * GRID_CELL, x1 = x0 + GRID_CELL, z0 = -ARENA / 2 + j * GRID_CELL, z1 = z0 + GRID_CELL;
+    const x0 = -GRID_HALF + i * GRID_CELL, x1 = x0 + GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL, z1 = z0 + GRID_CELL;
     pts.push(x0, a, z0, x1, b, z0, x1, b, z0, x1, c, z1, x1, c, z1, x0, d, z1, x0, d, z1, x0, a, z0);
   }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   bGroup.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1E2A38, transparent: true, opacity: 0.25 })));
+  // empty squares (holes and open sky): a faint grid at floor level, so you can pick them and give them floor
+  const ept = [];
+  for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
+    if (!(B.data.h[cellIdx(i, j)] === HOLE && !B.data.ramps[cellIdx(i, j)])) continue;
+    const x0 = -GRID_HALF + i * GRID_CELL + 0.1, x1 = x0 + GRID_CELL - 0.2, z0 = -GRID_HALF + j * GRID_CELL + 0.1, z1 = z0 + GRID_CELL - 0.2;
+    ept.push(x0, 0, z0, x1, 0, z0, x1, 0, z0, x1, 0, z1, x1, 0, z1, x0, 0, z1, x0, 0, z1, x0, 0, z0);
+  }
+  if (ept.length) {
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ept, 3));
+    bGroup.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.22, depthWrite: false })));
+  }
   // pickups (spinning icons, like in the game)
   bPickupIcons = [];
   for (const [k, kind] of Object.entries(B.data.pickups || {})) {
@@ -5320,9 +5530,8 @@ function bRebuildSel(quiet = false) {
   for (const k of B.sel) {
     const i = k % GRID_N, j = Math.floor(k / GRID_N);
     const hole = B.data.h[k] === HOLE && !B.data.ramps[k];
-    const tb = terrainBottom(B.data) / LEVEL_M;
-    const [a, b, c, d] = hole ? [tb, tb, tb, tb] : cornerLevels(B.data, i, j);
-    const x0 = -ARENA / 2 + i * GRID_CELL + 0.08, x1 = x0 + GRID_CELL - 0.16, z0 = -ARENA / 2 + j * GRID_CELL + 0.08, z1 = z0 + GRID_CELL - 0.16;
+    const [a, b, c, d] = hole ? [0, 0, 0, 0] : cornerLevels(B.data, i, j);   // empty squares: at floor level, on their grid
+    const x0 = -GRID_HALF + i * GRID_CELL + 0.08, x1 = x0 + GRID_CELL - 0.16, z0 = -GRID_HALF + j * GRID_CELL + 0.08, z1 = z0 + GRID_CELL - 0.16;
     const y = (v) => v * LEVEL_M + 0.05;
     pos.push(x0, y(a), z0, x0, y(d), z1, x1, y(c), z1, x0, y(a), z0, x1, y(c), z1, x1, y(b), z0);
   }
@@ -5341,13 +5550,18 @@ function bPick(cx, cy) {
   raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), bCam);
   const hit = raycaster.intersectObjects([bTerrain, bHolePlane], false)[0];
   if (!hit) return -1;
-  const n = hit.face ? hit.face.normal : new THREE.Vector3(0, 1, 0);
+  let n = hit.face && hit.object !== bHolePlane ? hit.face.normal : new THREE.Vector3(0, 1, 0);
+  if (hit.point.y < -0.02 && raycaster.ray.direction.y < -1e-3) {   // below floor level: an empty square is picked where its grid lines are drawn
+    const t = -raycaster.ray.origin.y / raycaster.ray.direction.y, p0 = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, t);
+    const [ei, ej] = cellOf(p0.x, p0.z), ek = cellIdx(ei, ej);
+    if (ei >= 0 && ej >= 0 && ei < GRID_N && ej < GRID_N && B.data.h[ek] === HOLE && !B.data.ramps[ek]) { hit.point.copy(p0); n = new THREE.Vector3(0, 1, 0); }
+  }
   const [i, j] = cellOf(hit.point.x - n.x * 0.05, hit.point.z - n.z * 0.05);
   if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return -1;
   return cellIdx(i, j);
 }
 function bRectSel(a, b) {
-  B.sel.clear();
+  B.sel = new Set(B.base || []);   // adding (Ctrl / Add): keep what was selected before this drag
   const ai = a % GRID_N, aj = Math.floor(a / GRID_N), bi = b % GRID_N, bj = Math.floor(b / GRID_N);
   for (let j = Math.min(aj, bj); j <= Math.max(aj, bj); j++) for (let i = Math.min(ai, bi); i <= Math.max(ai, bi); i++) B.sel.add(cellIdx(i, j));
 }
@@ -5381,14 +5595,14 @@ function bPan(dx, dy) {
   const fs = 1 / Math.max(0.35, Math.sin(B.pitch));
   B.tx -= (rx * dx - fx * dy * fs) * k;
   B.tz -= (rz * dx - fz * dy * fs) * k;
-  const lim = ARENA / 2;
+  const lim = GRID_HALF;
   B.tx = Math.max(-lim, Math.min(lim, B.tx)); B.tz = Math.max(-lim, Math.min(lim, B.tz));
 }
 function bOrbit(dx, dy) {
   B.yawT -= dx * 0.008; B.yaw = B.yawT;
   B.pitch = Math.max(0.2, Math.min(1.5, B.pitch + dy * 0.006));
 }
-const bZoomBy = (f) => { B.zoom = Math.max(0.2, Math.min(1.5, B.zoom * f)); };
+const bZoomBy = (f) => { B.zoom = Math.max(0.2, Math.min(2.6, B.zoom * f)); };
 function bCancelSelDrag() {
   if (B.spawnDrag >= 0) { B.spawnDrag = -1; bRebuild(true); }
   B.dragging = false;
@@ -5402,9 +5616,10 @@ bTouch.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   try { bTouch.setPointerCapture(e.pointerId); } catch (err) {}
   B.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (e.pointerType === 'mouse' && (e.button === 2 || e.button === 1 || e.shiftKey)) {
-    B.cam = { mode: e.button === 2 && !e.shiftKey ? 'orbit' : 'pan', x: e.clientX, y: e.clientY, id: e.pointerId };
-    return;
+  if (e.pointerType === 'mouse') {   // a mouse is one pointer: forget anything left over from a release we never heard about
+    B.ptrs.clear(); B.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); B.cam = null; B.dragging = false;
+    B.mLast = { x: e.clientX, y: e.clientY };
+    if (e.button === 2 || e.button === 1 || e.shiftKey) { B.cam = { mode: 'mouse', id: e.pointerId }; return; }
   }
   if (B.ptrs.size === 2) {   // second finger: switch from selecting to camera
     bCancelSelDrag();
@@ -5415,18 +5630,27 @@ bTouch.addEventListener('pointerdown', (e) => {
   const sk = bPickSpawn(e.clientX, e.clientY);
   if (sk >= 0) { B.spawnDrag = sk; B.spawnCell = -1; bMsg('Drag the spawn to a flat square, then let go.'); return; }
   const c = bPick(e.clientX, e.clientY);
-  if (c < 0) return;
+  B.adding = e.ctrlKey || e.metaKey || B.addMode;   // Ctrl (⌘ on a Mac) or the Add button: keep the old selection
+  if (c < 0) { if (!B.adding && B.sel.size) { B.sel.clear(); bRebuildSel(); } return; }   // tapped off the grid: deselect
   B.dragging = true; B.start = c; B.moved = false;
+  B.base = B.adding ? new Set(B.sel) : null;
 });
 bTouch.addEventListener('pointermove', (e) => {
   const p = B.ptrs.get(e.pointerId);
   if (p) { p.x = e.clientX; p.y = e.clientY; }
-  if (B.cam && B.cam.mode !== 'touch') {
-    if (e.pointerId !== B.cam.id) return;
-    const dx = e.clientX - B.cam.x, dy = e.clientY - B.cam.y;
-    B.cam.x = e.clientX; B.cam.y = e.clientY;
-    if (B.cam.mode === 'orbit') bOrbit(dx, dy); else bPan(dx, dy);
-    return;
+  if (e.pointerType === 'mouse') {
+    // the mouse view follows the buttons held right now (right = turn, middle or Shift = slide), so it can't get stuck
+    const last = B.mLast || { x: e.clientX, y: e.clientY }, dx = e.clientX - last.x, dy = e.clientY - last.y;
+    B.mLast = { x: e.clientX, y: e.clientY };
+    if (e.buttons === 0) { if (B.cam || B.dragging || B.spawnDrag >= 0) bUp(e); return; }   // missed the release: finish now
+    const right = e.buttons & 2, mid = e.buttons & 4, shift = (e.buttons & 1) && e.shiftKey;
+    if (right || mid || shift) {
+      if (B.dragging || B.spawnDrag >= 0) bCancelSelDrag();
+      B.cam = { mode: 'mouse', id: e.pointerId };
+      if (right && !e.shiftKey) bOrbit(dx, dy); else bPan(dx, dy);
+      return;
+    }
+    if (B.cam) return;   // let go of the view button but still holding another: nothing until all are up
   }
   if (B.cam && B.cam.mode === 'touch') {
     if (B.ptrs.size < 2) return;
@@ -5462,22 +5686,23 @@ const bUp = (e) => {
     bRebuild(true);
     return;
   }
-  if (B.dragging && !B.moved) {
-    const now = performance.now();
-    if (B.tapCell === B.start && now - B.tapAt < 380) {   // double tap: just this square, everything else deselected
-      B.sel.clear(); B.sel.add(B.start); B.tapAt = 0;
-      bMsg('Only this square is selected now.');
-    } else {
-      if (B.sel.has(B.start)) B.sel.delete(B.start); else B.sel.add(B.start);
-      B.tapCell = B.start; B.tapAt = now;
-    }
+  if (B.dragging && !B.moved) {   // a tap: just this square (adding: switch it on or off, keep the rest)
+    if (B.adding) { if (B.sel.has(B.start)) B.sel.delete(B.start); else B.sel.add(B.start); }
+    else { B.sel.clear(); B.sel.add(B.start); }
     bRebuildSel();
   }
-  if (!B.sel.size && B.dragging) bMsg('Tap squares to select them, or drag to select a rectangle.');
-  B.dragging = false;
+  if (!B.sel.size && B.dragging) bMsg('Tap a square or drag over an area to select it. To add to a selection: hold Ctrl, or turn on + Add.');
+  B.dragging = false; B.base = null;
 };
 bTouch.addEventListener('pointerup', bUp);
 bTouch.addEventListener('pointercancel', (e) => { B.ptrs.delete(e.pointerId); if (!B.ptrs.size) B.cam = null; bCancelSelDrag(); });
+bTouch.addEventListener('lostpointercapture', (e) => { if (e.pointerType === 'mouse' && B.cam && B.cam.mode === 'mouse') B.cam = null; });
+addEventListener('blur', () => { B.ptrs.clear(); B.cam = null; bCancelSelDrag(); });   // switched windows mid-drag
+$b('bAdd').addEventListener('click', () => {
+  B.addMode = !B.addMode;
+  $b('bAdd').classList.toggle('on', B.addMode); $b('bAdd').textContent = B.addMode ? '+ Add: on' : '+ Add';
+  bMsg(B.addMode ? 'Adding: taps switch squares on or off and drags add areas, keeping what is already selected.' : 'Tap or drag replaces the selection. (Ctrl adds, with a keyboard.)');
+});
 bTouch.addEventListener('wheel', (e) => { e.preventDefault(); bZoomBy(e.deltaY > 0 ? 1.08 : 0.93); }, { passive: false });
 
 // level of the flat squares just outside one side of the selection (most common one)
@@ -5611,7 +5836,7 @@ function bAfterEdit(quiet = false) {
   }
   bRebuild(quiet);
 }
-document.querySelectorAll('#bTools button').forEach((btn) => btn.addEventListener('click', () => {
+document.querySelectorAll('#bTools button[data-t]').forEach((btn) => btn.addEventListener('click', () => {
   const t = btn.dataset.t, d = B.data;
   if (t === 'color') {
     $b('bPickups').style.display = 'none';
@@ -5640,13 +5865,15 @@ document.querySelectorAll('#bTools button').forEach((btn) => btn.addEventListene
     return;   // keep the ramp message
   }
   if (!B.sel.size) { bMsg('Select some squares first.'); return; }
+  const allHoles = [...B.sel].every((k) => d.h[k] === HOLE && !d.ramps[k]);   // Hole / Floor: empty squares get floor, others become holes
   for (const k of B.sel) {
     const r = d.ramps[k];
     if (r) { d.h[k] = Math.round((r.a + r.b) / 2); delete d.ramps[k]; }
     if (t === 'up') d.h[k] = d.h[k] === HOLE ? 0 : Math.min(H_MAX, d.h[k] + 1);
     if (t === 'down' && d.h[k] !== HOLE) d.h[k] = Math.max(H_MIN, d.h[k] - 1);
     if (t === 'flat') d.h[k] = 0;
-    if (t === 'hole') {
+    if (t === 'hole' && allHoles) d.h[k] = 0;
+    else if (t === 'hole') {
       d.h[k] = HOLE; if (d.pickups) delete d.pickups[k];
       if (d.hills) d.hills = d.hills.filter((v) => v !== k);
       if (d.flags) d.flags = d.flags.map((v) => (v === k ? null : v));
@@ -5671,7 +5898,7 @@ $b('bOpen').addEventListener('change', (e) => {
 $b('bExport').addEventListener('click', () => {
   const name = cleanTitle($b('bName').value) || B.data.name || 'My Arena';
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
-  const out = { v: 1, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
+  const out = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
   const file = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'arena';
   const done = () => bMsg(`Exported "${file}.json". Upload it to the arenas folder on GitHub to make it built-in.`);
   if (artifactDownloads) {   // inside the claude.ai preview, files go through its save dialog
@@ -5708,7 +5935,7 @@ $b('bSave').addEventListener('click', () => {
   B.data.name = name;
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
   const all = loadArenas();
-  all[name] = { v: 1, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
+  all[name] = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
   if (!saveArenas(all)) { bMsg("Couldn't save (this browser blocked storage)."); return; }
   settings.arena = name;
   try { localStorage.setItem('botgliders-arena', name); } catch (e) {}
@@ -5753,7 +5980,7 @@ function startTest() {
   for (let b = 1; b <= nb; b++) players.push(makePlayer(b, true));
   for (const p of players) { p.lives = settings.lives; p.kills = 0; placeAtSpawn(p); }
   resetPickups();
-  teams.on = false; killTarget = settings.kills;
+  teams.on = false; killTarget = settings.kills; capTarget = settings.caps;
   if (isKoth()) resetKoth();
   resetFlags();
   state = 'play'; winner = -1;
