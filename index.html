@@ -158,6 +158,12 @@
   #perfBox { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); display: none; pointer-events: none; z-index: 9;
     font: 600 11px ui-monospace, Menlo, monospace; color: #1E2A38; background: rgba(255,255,255,0.75); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
   #hudClose { margin-top: 8px; width: 100%; height: 32px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff; font-weight: 600; }
+  #mapRow { position: relative; margin: 8px 0 2px; cursor: pointer; }
+  #arenaMap { display: block; width: 100%; height: 132px; border-radius: 12px; background: #1b2633; }
+  #mapRow .hint { position: absolute; right: 8px; bottom: 6px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(30,42,56,0.75); padding: 3px 8px; border-radius: 10px; pointer-events: none; }
+  #peekLayer { position: fixed; inset: 0; z-index: 40; display: none; touch-action: none; cursor: grab; }
+  #peekLayer .back { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(30,42,56,0.85); color: #fff;
+    font-weight: 700; font-size: 15px; padding: 10px 18px; border-radius: 22px; white-space: nowrap; pointer-events: none; }
   #menu { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center;
     background: rgba(191,230,245,0.82); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
     padding: max(12px, env(safe-area-inset-top)) 0 24px; box-sizing: border-box; }
@@ -232,6 +238,10 @@
     background: rgba(255,255,255,0.95); padding: 8px; border-radius: 12px; box-shadow: 0 4px 18px rgba(30,42,56,0.2); }
   @media (min-width: 700px) { #bPickups { bottom: 64px; } }
   #bPickups button { font-size: 24px; width: 50px; height: 46px; padding: 0 !important; }
+  #bGhost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; display: none; font-size: 30px; line-height: 1;
+    transform: translate(-50%, -120%); filter: drop-shadow(0 2px 3px rgba(0,0,0,0.45)); }
+  #bGhost.hill { font-size: 13px; font-weight: 800; background: #F5C542; color: #1E2A38; padding: 4px 6px; border-radius: 6px; border: 2px solid #1E2A38; }
+  #bGhost.del { opacity: 0.5; }
   #bPickups .sep { width: 2px; background: #d5dae0; margin: 4px 2px; }
   #bPickups button.hillB { font-size: 13px !important; font-weight: 800; background: #F5C542; width: 56px; }
   #bColors button.def { width: auto; border-radius: 10px !important; padding: 0 10px !important; font-size: 12px; }
@@ -288,6 +298,7 @@
 <div id="jumpBtn" class="tbtn">JUMP<small>Space</small></div>
 <div id="reticle"></div>
 <div id="oppPtrs"></div>
+<div id="peekLayer"><div class="back">Drag to turn · tap to go back</div></div>
 <div id="lockMark"></div>
 <div id="lockHint"></div>
 <div id="menu">
@@ -312,6 +323,7 @@
       <option value="ctf">Capture the flag</option>
     </select></div>
     <div class="row">Arena <span style="display:flex;gap:6px;align-items:center;flex-shrink:0"><select id="arenaSel" style="min-width:130px"><option value="">Standard</option></select><button id="nightBtn" class="small" title="Day / night" aria-label="Day or night sky" style="font-size:18px;padding:2px 8px">🌙</button></span></div>
+    <div id="mapRow" title="Look around this arena"><canvas id="arenaMap" width="600" height="264"></canvas><span class="hint">👁 Tap to look around</span></div>
     <div class="row">Teams (2 v 2) <button id="teamsTog" class="small">Off</button></div>
     <div class="row">Opponent pointers <input id="ptrTog" type="checkbox" checked style="width:22px;height:22px;flex:0 0 auto"></div>
     <div class="row" id="killsRow" style="display:none">Kills to win <div class="stepper"><button data-k="kills" data-d="-1">−</button><span id="killsVal">10</span><button data-k="kills" data-d="1">+</button></div></div>
@@ -341,6 +353,7 @@
     <button data-t="color">Color</button><button data-t="pickup">Placement</button>
   </div>
   <div id="bColors"></div>
+  <div id="bGhost"></div>
   <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Laser" aria-label="Laser">⚡</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
 </div>
 <div id="err">Couldn't start 3D. This page needs WebGL and access to unpkg.com.</div>
@@ -370,6 +383,7 @@ const MISSILE_SPEED = 5.5, MISSILE_TURN = 2.2, MISSILE_DMG = 85, MISSILE_LIFE = 
 const STANDARD_FLAGS = [[2.4, 2.4], [-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4]];
 const FLAG_R = 1.3, BASE_R = 2.2;   // grab a flag / bring it home within these distances
 const KILL_STEPS = [3, 5, 10, 15, 20, 25, 30];   // Free for all: kills needed to win
+const PICKUP_ICON = { hp: '❤️', fly: '🪽', gren: '💣', laser: '⚡', missile: '🚀' };
 const STANDARD_PICKUPS = [['hp', 7.1, 7.1], ['fly', -7.1, 7.1], ['gren', -7.1, -7.1], ['laser', 7.1, -7.1], ['missile', 0, 10.5]];
 const FLY_TIME = 3;          // seconds of flying, used up only while you're over a hole (or off the edge)
 const GREN_PACK = 3;         // throws in a row before the normal cooldown
@@ -395,7 +409,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-05 20:30';
+const BUILD = '2026-12-06 14:15';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -4253,15 +4267,19 @@ function saveArenas(all) { try { localStorage.setItem(ARENAS_KEY, JSON.stringify
 // Picked as "b:<name>"; your own saved arenas are picked by plain name.
 const builtinArenas = {};
 let builtinsLoaded = false;
+// The Standard arena is arenas/standard.json (edit it in the Arena builder, Export, and put it in the arenas
+// folder). Until that file loads, or if it's missing, this copy is used.
+const STANDARD_FALLBACK = {"v":2,"name":"Standard","h":[-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,2,2,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,2,2,1,0,0,0,0,1,2,2,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,2,2,1,0,0,0,0,1,2,2,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,2,2,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99],"ramps":{"777":{"d":1,"a":1,"b":2},"778":{"d":1,"a":0,"b":1},"782":{"d":0,"a":1,"b":2},"781":{"d":0,"a":0,"b":1},"817":{"d":1,"a":1,"b":2},"818":{"d":1,"a":0,"b":1},"822":{"d":0,"a":1,"b":2},"821":{"d":0,"a":0,"b":1}},"colors":{},"pickups":{"943":"hp","936":"fly","656":"gren","663":"laser","1020":"missile"},"spawns":[[1,-23],[-1,23],[-23,-1],[23,1]],"hills":[820,1053,546],"flags":[861,738,741,858],"night":true,"shapes":[]};
+builtinArenas.Standard = sanitizeArena(STANDARD_FALLBACK);
 function arenaByKey(key) {
-  if (!key) return null;
+  if (!key) return builtinArenas.Standard || null;   // "Standard" in the menu
   if (key.startsWith('b:')) return builtinArenas[key.slice(2)] || null;
   return sanitizeArena(loadArenas()[key]);
 }
 function currentArenaData() { return arenaByKey(settings.arena); }
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function arenaOptions(first) {   // <option>s: built-in group, then your own
-  const mine = Object.keys(loadArenas()).sort(), built = Object.keys(builtinArenas).sort();
+function arenaOptions(first, skipStd) {   // <option>s: built-in group, then your own
+  const mine = Object.keys(loadArenas()).sort(), built = Object.keys(builtinArenas).filter((n) => !skipStd || n !== 'Standard').sort();
   let html = first;
   if (built.length) html += '<optgroup label="Built-in">' + built.map((n) => `<option value="b:${escHtml(n)}">${escHtml(n)}</option>`).join('') + '</optgroup>';
   if (mine.length) html += '<optgroup label="My arenas">' + mine.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('') + '</optgroup>';
@@ -4271,7 +4289,7 @@ function refreshArenaSelect() {
   const sel = $('arenaSel'), k = settings.arena;
   const missing = k && (k.startsWith('b:') ? builtinsLoaded && !builtinArenas[k.slice(2)] : !loadArenas()[k]);
   if (missing) settings.arena = '';
-  sel.innerHTML = arenaOptions('<option value="">Standard</option>');
+  sel.innerHTML = arenaOptions('<option value="">Standard</option>', true);
   sel.value = settings.arena;
   if (sel.value !== settings.arena) {   // built-ins still loading: keep the choice, show it once they arrive
     sel.insertAdjacentHTML('beforeend', `<option value="${escHtml(settings.arena)}">${escHtml(settings.arena.replace(/^b:/, ''))}…</option>`);
@@ -4302,9 +4320,10 @@ async function loadBuiltinArenas() {
       // taken by another file (two files with the same inside name used to hide one of them): then the file name
       const base = f.replace(/\.json$/i, '').replace(/[-_]+/g, ' ').trim();
       const fileName = base.charAt(0).toUpperCase() + base.slice(1);
-      if (!raw.name || /^my arena$/i.test(String(raw.name).trim()) || builtinArenas[cleanTitle(raw.name)]) raw.name = fileName;
+      if (/^standard\.json$/i.test(f)) raw.name = 'Standard';   // the default arena (replaces the copy built in)
+      else if (!raw.name || /^my arena$/i.test(String(raw.name).trim()) || /^standard$/i.test(String(raw.name).trim()) || builtinArenas[cleanTitle(raw.name)]) raw.name = fileName;
       const d = sanitizeArena(raw);
-      if (d && builtinArenas[d.name]) d.name = `${d.name} (${f})`;   // still clashing: keep both
+      if (d && d.name !== 'Standard' && builtinArenas[d.name]) d.name = `${d.name} (${f})`;   // still clashing: keep both
       if (d) builtinArenas[d.name] = d;
     } catch (e) {}
   }));
@@ -4316,8 +4335,91 @@ async function loadBuiltinArenas() {
 // Day / night button next to the arena: starts at what the arena was saved with, tap to switch for this game
 function syncNightBtn() { $('nightBtn').textContent = isNight ? '🌙' : '☀️'; }
 $('nightBtn').addEventListener('click', () => { nightPick = !isNight; setNight(nightPick, arena.data); syncNightBtn(); });
+// ---------- Arena map in the menu (top-down), and a "peek": tap it to fly around the arena in 3D ----------
+function drawArenaMap(data) {
+  const cv = $('arenaMap'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  if (!data) return;
+  const [i0, j0, i1, j1] = floorBox(data);
+  const ni = i1 - i0 + 3, nj = j1 - j0 + 3, cs = Math.min(W / ni, H / nj);   // one square of margin all round
+  const ox = (W - cs * ni) / 2 + cs, oy = (H - cs * nj) / 2 + cs;
+  const X = (i) => ox + (i - i0) * cs, Y = (j) => oy + (j - j0) * cs;
+  const base = new THREE.Color(), shade = new THREE.Color();
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = cellIdx(i, j), hv = data.h[k], r = data.ramps[k];
+    if (hv === HOLE && !r) continue;
+    const lv = r ? (r.a + r.b) / 2 : hv;
+    base.set(data.colors[k] || '#C4BCAC');
+    shade.copy(base).offsetHSL(0, 0, Math.max(-0.4, Math.min(0.32, lv * 0.11)));   // higher = lighter
+    g.fillStyle = '#' + shade.getHexString();
+    g.fillRect(X(i), Y(j), cs + 0.5, cs + 0.5);
+  }
+  g.strokeStyle = 'rgba(30,42,56,0.18)'; g.lineWidth = 1;   // faint grid
+  g.beginPath();
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const k = cellIdx(i, j);
+    if (data.h[k] === HOLE && !data.ramps[k]) continue;
+    g.rect(X(i) + 0.5, Y(j) + 0.5, cs - 1, cs - 1);
+  }
+  g.stroke();
+  // a shadow along the low side of every step up, so raised squares stand out
+  g.fillStyle = 'rgba(20,28,38,0.45)';
+  const lvAt = (i, j) => { const k = cellIdx(i, j), r = data.ramps[k]; return r ? Math.min(r.a, r.b) : data.h[k] === HOLE ? -1e9 : data.h[k]; };
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const v = lvAt(i, j);
+    if (v < -1e8) continue;
+    if (j < GRID_N - 1 && lvAt(i, j + 1) > -1e8 && lvAt(i, j + 1) < v) g.fillRect(X(i), Y(j + 1), cs, Math.max(2, cs * 0.22));
+    if (i < GRID_N - 1 && lvAt(i + 1, j) > -1e8 && lvAt(i + 1, j) < v) g.fillRect(X(i + 1), Y(j), Math.max(2, cs * 0.22), cs);
+  }
+  const at = (k) => [X(k % GRID_N) + cs / 2, Y(Math.floor(k / GRID_N)) + cs / 2];
+  const dot = (x, y, r, fill, line) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = line; g.lineWidth = 2; g.stroke(); } };
+  if (settings.mode === 'koth') for (const k of data.hills || []) { const [x, y] = at(k); dot(x, y, cs * 1.4, 'rgba(245,197,66,0.35)', '#F5C542'); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${Math.max(9, cs * 1.1)}px sans-serif`;
+  for (const [k, kind] of Object.entries(data.pickups || {})) { const [x, y] = at(+k); g.fillText(PICKUP_ICON[kind] || '•', x, y + 1); }
+  if (settings.mode === 'ctf') (data.flags || []).forEach((k, f) => {
+    if (k == null) return;
+    const [x, y] = at(k), s2 = Math.max(4, cs * 0.8);
+    g.fillStyle = COLOR_CSS[f]; g.strokeStyle = '#1E2A38'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x - s2 * 0.4, y + s2); g.lineTo(x - s2 * 0.4, y - s2); g.lineTo(x + s2 * 0.8, y - s2 * 0.45); g.lineTo(x - s2 * 0.4, y + s2 * 0.1); g.closePath(); g.fill(); g.stroke();
+  });
+  (data.spawns || []).forEach(([sx, sz], k) => {   // spawns: player-colored dots
+    const x = ox + ((sx + GRID_HALF) / GRID_CELL - i0) * cs, y = oy + ((sz + GRID_HALF) / GRID_CELL - j0) * cs;
+    dot(x, y, Math.max(3.5, cs * 0.7), COLOR_CSS[k], '#1E2A38');
+  });
+}
+const peek = { on: false, a: 0.6, cx: 0, cz: 0, r: 20, top: 0, down: null, moved: false };
+function startPeek() {
+  const data = arena.data;
+  if (!data) return;
+  const [i0, j0, i1, j1] = floorBox(data);
+  peek.cx = -GRID_HALF + (i0 + i1 + 1) / 2 * GRID_CELL; peek.cz = -GRID_HALF + (j0 + j1 + 1) / 2 * GRID_CELL;
+  peek.r = Math.max(i1 - i0 + 1, j1 - j0 + 1) * GRID_CELL / 2; peek.top = arena.top || 0;
+  peek.on = true;
+  $('menu').style.display = 'none'; $('peekLayer').style.display = 'block';
+}
+function endPeek() {
+  peek.on = false;
+  $('peekLayer').style.display = 'none';
+  if (state === 'menu' && !B.on) $('menu').style.display = '';
+}
+$('mapRow').addEventListener('click', startPeek);
+$('peekLayer').addEventListener('pointerdown', (e) => { peek.down = { x: e.clientX, y: e.clientY }; peek.moved = false; try { e.target.setPointerCapture(e.pointerId); } catch (err) {} });
+$('peekLayer').addEventListener('pointermove', (e) => {
+  if (!peek.down) return;
+  const dx = e.clientX - peek.down.x;
+  if (Math.abs(dx) > 6 || peek.moved) { peek.moved = true; peek.a -= (e.clientX - (peek.lastX ?? peek.down.x)) * 0.008; }
+  peek.lastX = e.clientX;
+});
+$('peekLayer').addEventListener('pointerup', () => { const tap = !peek.moved; peek.down = null; peek.lastX = undefined; if (tap) endPeek(); });
+function peekCamera(dt) {   // slow orbit around the arena, looking down at it
+  if (!peek.down) peek.a += dt * 0.18;
+  const d = peek.r * 1.15 + 9;
+  camera.position.set(peek.cx + Math.sin(peek.a) * d, peek.top * 0.5 + peek.r * 0.8 + 7, peek.cz + Math.cos(peek.a) * d);
+  camera.lookAt(peek.cx, peek.top * 0.3, peek.cz);
+}
 function previewArena() {
   refreshModeUi(); buildArena(settings.mode, currentArenaData());
+  drawArenaMap(currentArenaData());
   if (nightPick !== null && nightPick !== isNight) setNight(nightPick, arena.data);
   syncNightBtn();
   // the arena behind the menu shows what the game type uses: flags for Capture the flag, the hill for King of the hill
@@ -4506,7 +4608,7 @@ function lobbyNames() { return [[0, settings.name], ...conns.filter((c) => c.nam
 let rosterLast = '';
 function sendRoster() {
   if (role !== 'host' || state !== 'menu') return;
-  const r = { t: 'roster', title: gameTitle(), mode: settings.mode, arena: settings.arena || '', teams: !!settings.teams, names: lobbyNames() };
+  const r = { t: 'roster', title: gameTitle(), mode: settings.mode, arena: (currentArenaData() || {}).name || '', teams: !!settings.teams, names: lobbyNames() };
   const key = JSON.stringify(r);
   if (key === rosterLast) return;
   rosterLast = key;
@@ -4592,7 +4694,7 @@ const dir = { peer: null, isDir: false, regs: new Map(), conn: null, retry: null
 const cleanTitle = (t) => String(t || '').replace(/[<>]/g, '').trim().slice(0, 20);
 function gameTitle() { return cleanTitle($('gameNameIn').value) || `${settings.name}'s game`; }
 function gameInfo() {
-  return { code: roomCode, title: gameTitle(), arena: settings.arena || '', host: settings.name, mode: settings.mode, players: 1 + conns.length, started: state !== 'menu', full: conns.length >= 3, names: lobbyNames() };
+  return { code: roomCode, title: gameTitle(), arena: (currentArenaData() || {}).name || '', host: settings.name, mode: settings.mode, players: 1 + conns.length, started: state !== 'menu', full: conns.length >= 3, names: lobbyNames() };
 }
 function listGames() {
   const all = [gameInfo(), ...dir.regs.values()], seen = new Set();
@@ -5250,6 +5352,7 @@ function render(dt, alpha) {
     ovLook2.lerpVectors(camTarget, ovLookS, w);
     camera.lookAt(ovLook2);
   } else ovBlend = null;
+  if (peek.on) peekCamera(dt);
   { const hide = state === 'ready' || (follow && follow.dropIn);   // no aiming until you've landed
     $('reticle').style.visibility = hide ? 'hidden' : ''; if (hide) $('lockMark').style.display = 'none'; }
   if (follow && state !== 'menu' && state !== 'ready' && !follow.dropIn) updateAim(follow);
@@ -5634,8 +5737,72 @@ function bOrbit(dx, dy) {
   B.pitch = Math.max(0.2, Math.min(1.5, B.pitch + dy * 0.006));
 }
 const bZoomBy = (f) => { B.zoom = Math.max(0.2, Math.min(2.6, B.zoom * f)); };
+// Press and hold a placed item (pickup, flag or hill) to drag it to another square; drop it in a hole (or off the grid) to delete it
+function bItemAt(c) {   // the item on a square, top one first: flag, then hill, then pickup
+  const d = B.data;
+  if (c < 0) return null;
+  const f = (d.flags || []).findIndex((v) => v === c);
+  if (f >= 0) return { kind: 'flag', f };
+  if ((d.hills || []).includes(c)) return { kind: 'hill' };
+  if (d.pickups && d.pickups[c]) return { kind: 'pickup', p: d.pickups[c] };
+  return null;
+}
+function bHoldCancel() { if (B.hold) { clearTimeout(B.hold.timer); B.hold = null; } }
+function bGhost(e) {
+  const g = $b('bGhost'), it = B.itemDrag;
+  if (!it) { g.style.display = 'none'; return; }
+  const ic = it.kind === 'flag' ? '🚩' : it.kind === 'hill' ? 'HILL' : PICKUP_ICON[it.p] || '?';
+  if (g.textContent !== ic) g.textContent = ic;
+  g.className = (it.kind === 'hill' ? 'hill' : '') + (it.del ? ' del' : '');
+  g.style.color = it.kind === 'flag' ? COLOR_CSS[it.f] : '';
+  g.style.display = 'block';
+  if (e) g.style.left = e.clientX + 'px', g.style.top = e.clientY + 'px';
+}
+function bStartItemDrag() {
+  const h = B.hold; B.hold = null;
+  if (!h || !B.dragging || B.moved) return;
+  const it = bItemAt(h.cell);
+  if (!it) return;
+  B.dragging = false; B.base = null;
+  B.itemDrag = { ...it, from: h.cell, to: h.cell, del: false };
+  B.sel.clear(); B.sel.add(h.cell); bRebuildSel();
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+  bGhost({ clientX: h.x, clientY: h.y });
+  bMsg('Drag it to another square and let go. Drop it in a hole (or off the grid) to delete it.');
+}
+function bDropItem() {
+  const it = B.itemDrag, d = B.data;
+  B.itemDrag = null; bGhost();
+  if (!it) return;
+  const to = it.to, hole = to < 0 || (d.h[to] === HOLE && !d.ramps[to]);
+  const what = it.kind === 'flag' ? `${COLOR_NAMES[it.f]} flag` : it.kind === 'hill' ? 'Hill' : 'Pickup';
+  if (hole) {   // dropped in a hole: gone
+    if (it.kind === 'flag') d.flags[it.f] = null;
+    else if (it.kind === 'hill') d.hills = d.hills.filter((v) => v !== it.from);
+    else delete d.pickups[it.from];
+    B.sel.clear(); bMsg(`${what} deleted.`);
+  } else if (to === it.from) { bMsg('Not moved.'); }
+  else {
+    if (it.kind === 'flag') {
+      const other = d.flags.findIndex((v) => v === to);
+      if (other >= 0) d.flags[other] = it.from;   // another flag there: they swap
+      d.flags[it.f] = to;
+    } else if (it.kind === 'hill') {
+      if (d.hills.includes(to)) { bMsg('There is already a hill there.'); bRebuild(true); return; }
+      d.hills = d.hills.map((v) => (v === it.from ? to : v));   // keeps its turn in the order
+    } else {
+      const other = d.pickups[to];
+      d.pickups[to] = it.p;
+      if (other) d.pickups[it.from] = other; else delete d.pickups[it.from];   // another pickup there: they swap
+    }
+    B.sel.clear(); B.sel.add(to); bMsg(`${what} moved.`);
+  }
+  bRebuild(true);
+}
 function bCancelSelDrag() {
   if (B.spawnDrag >= 0) { B.spawnDrag = -1; bRebuild(true); }
+  bHoldCancel();
+  if (B.itemDrag) { B.itemDrag = null; bGhost(); bRebuildSel(); }
   B.dragging = false;
 }
 function bTwoFinger() {
@@ -5665,6 +5832,8 @@ bTouch.addEventListener('pointerdown', (e) => {
   if (c < 0) { if (!B.adding && B.sel.size) { B.sel.clear(); bRebuildSel(); } return; }   // tapped off the grid: deselect
   B.dragging = true; B.start = c; B.moved = false;
   B.base = B.adding ? new Set(B.sel) : null;
+  bHoldCancel();
+  if (bItemAt(c)) B.hold = { cell: c, x: e.clientX, y: e.clientY, timer: setTimeout(bStartItemDrag, 350) };   // hold still: pick the item up
 });
 bTouch.addEventListener('pointermove', (e) => {
   const p = B.ptrs.get(e.pointerId);
@@ -5673,10 +5842,10 @@ bTouch.addEventListener('pointermove', (e) => {
     // the mouse view follows the buttons held right now (right = turn, middle or Shift = slide), so it can't get stuck
     const last = B.mLast || { x: e.clientX, y: e.clientY }, dx = e.clientX - last.x, dy = e.clientY - last.y;
     B.mLast = { x: e.clientX, y: e.clientY };
-    if (e.buttons === 0) { if (B.cam || B.dragging || B.spawnDrag >= 0) bUp(e); return; }   // missed the release: finish now
+    if (e.buttons === 0) { if (B.cam || B.dragging || B.spawnDrag >= 0 || B.itemDrag) bUp(e); return; }   // missed the release: finish now
     const right = e.buttons & 2, mid = e.buttons & 4, shift = (e.buttons & 1) && e.shiftKey;
     if (right || mid || shift) {
-      if (B.dragging || B.spawnDrag >= 0) bCancelSelDrag();
+      if (B.dragging || B.spawnDrag >= 0 || B.itemDrag) bCancelSelDrag();
       B.cam = { mode: 'mouse', id: e.pointerId };
       if (right && !e.shiftKey) bOrbit(dx, dy); else bPan(dx, dy);
       return;
@@ -5698,6 +5867,14 @@ bTouch.addEventListener('pointermove', (e) => {
     if (c !== B.spawnCell && bSpawnOk(c, B.spawnDrag)) { B.spawnCell = c; bMoveSpawnMesh(B.spawnDrag, c); }
     return;
   }
+  if (B.itemDrag) {
+    const c = bPick(e.clientX, e.clientY), it = B.itemDrag;
+    it.del = c < 0 || (B.data.h[c] === HOLE && !B.data.ramps[c]);
+    bGhost(e);
+    if (c !== it.to) { it.to = c; B.sel.clear(); if (c >= 0) B.sel.add(c); bRebuildSel(); }
+    return;
+  }
+  if (B.hold && Math.hypot(e.clientX - B.hold.x, e.clientY - B.hold.y) > 8) bHoldCancel();   // moved first: it's a selection drag
   if (!B.dragging) return;
   const c = bPick(e.clientX, e.clientY);
   if (c >= 0 && (c !== B.start || B.moved)) { B.moved = true; bRectSel(B.start, c); bRebuildSel(); }
@@ -5709,6 +5886,8 @@ const bUp = (e) => {
     else if (e.pointerId === B.cam.id) B.cam = null;
     return;
   }
+  bHoldCancel();
+  if (B.itemDrag) { bDropItem(); return; }
   if (B.spawnDrag >= 0) {
     const k = B.spawnDrag, c = B.spawnCell;
     B.spawnDrag = -1;
