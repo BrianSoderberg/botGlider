@@ -364,6 +364,7 @@ import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
 // ================= Tuning =================
 const STEP = 1 / 60;
 const PLAYER_R = 0.4, PLAYER_H = 1.6;
+const WALL_GAP = 0.8;   // how close your middle gets to a wall you can't step onto (keeps the gun arm and the camera out of it)
 const RUN_SPEED = 6.5, GRAVITY = 26, JUMP_VEL = 9.2;
 const GLIDE_MAX = 1.3, GLIDE_FALL = 1.6;
 const COYOTE = 0.15, JUMP_BUFFER = 0.15;
@@ -409,7 +410,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-06 14:15';
+const BUILD = '2026-12-11 11:10';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -598,6 +599,35 @@ const gradTex = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 180, 180,
 gradTex.minFilter = gradTex.magFilter = THREE.NearestFilter;
 gradTex.needsUpdate = true;
 const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: gradTex });
+// See-through walls: arena walls between the camera and your player are thinned out (a dithered hole, cone-shaped,
+// widest at the player), so you can always see yourself. Shadows are unaffected.
+const SEE_THROUGH = false;   // off: the camera now moves in front of walls instead (see "pull the camera in")
+const xray = { uXrCam: { value: new THREE.Vector3() }, uXrTgt: { value: new THREE.Vector3() }, uXrOn: { value: 0 } };
+function seeThrough(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, xray);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vXrW;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vXrW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vXrW;
+uniform vec3 uXrCam; uniform vec3 uXrTgt; uniform float uXrOn;
+float xrBayer(vec2 p) {
+  ivec2 q = ivec2(mod(p, 4.0));
+  const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+  return (m[q.x + q.y * 4] + 0.5) / 16.0;
+}
+void main() {
+  if (uXrOn > 0.5) {
+    vec3 sd = uXrTgt - uXrCam;
+    float L2 = dot(sd, sd), t = dot(vXrW - uXrCam, sd) / max(L2, 1e-4);
+    if (t > 0.0 && t < 0.9) {
+      float r = mix(0.45, 1.35, t), d = length(vXrW - (uXrCam + sd * t));
+      if (d < r && xrBayer(gl_FragCoord.xy) < smoothstep(r, r * 0.6, d) * 0.8) discard;   // middle: 20% of the wall stays
+    }
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'xray';
+  return mat;
+}
 
 // ================= Solids (axis-aligned columns) =================
 const solids = [];
@@ -1200,7 +1230,7 @@ function buildArena(mode, data = null) {
   }
   const [ca, cb] = MODE_FLOOR[mode] || MODE_FLOOR.elim;
   if (data) {
-    const mesh = new THREE.Mesh(terrainGeometry(data, ca), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
+    const mesh = new THREE.Mesh(terrainGeometry(data, ca), seeThrough(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex })));
     mesh.receiveShadow = true; mesh.castShadow = true;
     scene.add(mesh); arena.objs.push(mesh);
     arena.solids.push(...(arena.regions ? regionSolids(data, arena.regions) : terrainSolids(data)));
@@ -1784,6 +1814,28 @@ function segmentHitsBox(a, b, s) {
     }
   }
   return true;
+}
+// Where (0..1) the segment a->b first enters solid s, or -1 if it misses it
+function segmentEnterT(a, b, s) {
+  let t0 = 0, t1 = 1;
+  for (const ax of ['x', 'y', 'z']) {
+    const d = b[ax] - a[ax];
+    if (Math.abs(d) < 1e-9) { if (a[ax] < s.min[ax] || a[ax] > s.max[ax]) return -1; continue; }
+    let ta = (s.min[ax] - a[ax]) / d, tb = (s.max[ax] - a[ax]) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return -1;
+  }
+  if (s.poly) {
+    for (let e = 0; e < s.poly.length; e++) {
+      const p = s.poly[e], q = s.poly[(e + 1) % s.poly.length];
+      const fa = cross2(p[0], p[1], q[0], q[1], a.x, a.z), fb = cross2(p[0], p[1], q[0], q[1], b.x, b.z);
+      if (fa < 0 && fb < 0) return -1;
+      if (fa < 0 || fb < 0) { const t = fa / (fa - fb); if (fa < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); }
+      if (t0 > t1) return -1;
+    }
+  }
+  return t0;
 }
 function hasLineOfSight(a, b) {
   for (const s of solids) if (s.h > 0.05 && segmentHitsBox(a, b, s)) return false;
@@ -2670,12 +2722,16 @@ function sampleHist(pl, t, out) {
 
 // ================= Collision =================
 const E = 1e-4;
-function overlaps(px, py, pz, s) {
+function overlaps(px, py, pz, s, r = PLAYER_R) {
   if (s.discR && px * px + pz * pz > s.discR * s.discR) return false;
-  if (!(px + PLAYER_R > s.min.x + E && px - PLAYER_R < s.max.x - E &&
-        pz + PLAYER_R > s.min.z + E && pz - PLAYER_R < s.max.z - E &&
+  if (!(px + r > s.min.x + E && px - r < s.max.x - E &&
+        pz + r > s.min.z + E && pz - r < s.max.z - E &&
         py + PLAYER_H > s.min.y + E && py < s.max.y - E)) return false;
-  return !s.poly || convexNearest(s.poly, px, pz).d < PLAYER_R - E;   // slanted prism: round body vs its outline
+  if (r > PLAYER_R && !s.poly) {   // the wider wall gap is round too, so you can still slip round outside corners
+    const cx = Math.max(s.min.x, Math.min(px, s.max.x)), cz = Math.max(s.min.z, Math.min(pz, s.max.z));
+    if ((px - cx) ** 2 + (pz - cz) ** 2 > (r - E) ** 2 && (cx !== px || cz !== pz)) return false;
+  }
+  return !s.poly || convexNearest(s.poly, px, pz).d < r - E;   // slanted prism: round body vs its outline
 }
 // (x, z) over the solid's footprint?
 const footIn = (s, x, z) => (!s.discR || x * x + z * z < s.discR * s.discR) && x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && (!s.poly || inConvex(s.poly, x, z));
@@ -2687,8 +2743,10 @@ function moveHorizontal(pl, axis, amount) {
   const p = pl.pos;
   p[axis] += amount;
   for (const s of solids) {
-    if (!overlaps(p.x, p.y, p.z, s)) continue;
-    if (s.max.y - p.y <= MANTLE_MAX && !blockedAt(p.x, s.max.y + E, p.z)) {
+    const step = s.max.y - p.y <= MANTLE_MAX;   // low enough to step onto: normal body; a wall: keep the wider gap
+    const R = step || s.discR ? PLAYER_R : WALL_GAP;
+    if (!overlaps(p.x, p.y, p.z, s, R)) continue;
+    if (step && !blockedAt(p.x, s.max.y + E, p.z)) {
       p.y = s.max.y;
       if (pl.vel.y < 0) pl.vel.y = 0;
       pl.grounded = true; pl.ground = s;
@@ -2696,15 +2754,18 @@ function moveHorizontal(pl, axis, amount) {
     }
     if (s.poly) {   // slanted side: slide along it
       const nr = convexNearest(s.poly, p.x, p.z);
-      const push = nr.d > 0 ? PLAYER_R + E - nr.d : nr.depth + PLAYER_R + E;
+      const push = nr.d > 0 ? R + E - nr.d : nr.depth + R + E;
       p.x += nr.nx * push; p.z += nr.nz * push;
       const into = pl.vel.x * nr.nx + pl.vel.z * nr.nz;
       if (into < 0) { pl.vel.x -= into * nr.nx; pl.vel.z -= into * nr.nz; }
       continue;
     }
     const c = axis === 'x' ? (s.min.x + s.max.x) / 2 : (s.min.z + s.max.z) / 2;
-    p[axis] = p[axis] < c ? s.min[axis] - PLAYER_R - E : s.max[axis] + PLAYER_R + E;
-    pl.vel[axis] = 0;
+    const o = axis === 'x' ? 'z' : 'x';   // round corner: only push out as far as the curve needs
+    const co = Math.max(s.min[o], Math.min(p[o], s.max[o])), off = Math.abs(p[o] - co);
+    const reach = off > 0 ? Math.sqrt(Math.max(0, R * R - off * off)) : R;
+    const want = p[axis] < c ? s.min[axis] - reach - E : s.max[axis] + reach + E;
+    if (p[axis] < c ? p[axis] > want : p[axis] < want) { p[axis] = want; pl.vel[axis] = 0; }
   }
 }
 // Is there something to stand on at (x, z), at or a little below height y?
@@ -4267,12 +4328,11 @@ function saveArenas(all) { try { localStorage.setItem(ARENAS_KEY, JSON.stringify
 // Picked as "b:<name>"; your own saved arenas are picked by plain name.
 const builtinArenas = {};
 let builtinsLoaded = false;
-// The Standard arena is arenas/standard.json (edit it in the Arena builder, Export, and put it in the arenas
-// folder). Until that file loads, or if it's missing, this copy is used.
-const STANDARD_FALLBACK = {"v":2,"name":"Standard","h":[-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,2,2,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,2,2,1,0,0,0,0,1,2,2,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,2,2,1,0,0,0,0,1,2,2,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,2,0,0,0,0,2,2,0,0,0,0,2,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,0,0,0,0,0,0,0,0,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99,-99],"ramps":{"777":{"d":1,"a":1,"b":2},"778":{"d":1,"a":0,"b":1},"782":{"d":0,"a":1,"b":2},"781":{"d":0,"a":0,"b":1},"817":{"d":1,"a":1,"b":2},"818":{"d":1,"a":0,"b":1},"822":{"d":0,"a":1,"b":2},"821":{"d":0,"a":0,"b":1}},"colors":{},"pickups":{"943":"hp","936":"fly","656":"gren","663":"laser","1020":"missile"},"spawns":[[1,-23],[-1,23],[-23,-1],[23,1]],"hills":[820,1053,546],"flags":[861,738,741,858],"night":true,"shapes":[]};
-builtinArenas.Standard = sanitizeArena(STANDARD_FALLBACK);
+// The Standard arena is your arenas/standard.json (any capitalization). Until it has loaded, or if it's
+// missing, Standard is just a plain square of floor.
+let plainFloor = null;
 function arenaByKey(key) {
-  if (!key) return builtinArenas.Standard || null;   // "Standard" in the menu
+  if (!key) return builtinArenas.Standard || (plainFloor ||= sanitizeArena(blankArenaData('Standard')));   // "Standard" in the menu
   if (key.startsWith('b:')) return builtinArenas[key.slice(2)] || null;
   return sanitizeArena(loadArenas()[key]);
 }
@@ -4320,7 +4380,7 @@ async function loadBuiltinArenas() {
       // taken by another file (two files with the same inside name used to hide one of them): then the file name
       const base = f.replace(/\.json$/i, '').replace(/[-_]+/g, ' ').trim();
       const fileName = base.charAt(0).toUpperCase() + base.slice(1);
-      if (/^standard\.json$/i.test(f)) raw.name = 'Standard';   // the default arena (replaces the copy built in)
+      if (/^standard\.json$/i.test(f)) raw.name = 'Standard';   // your default arena
       else if (!raw.name || /^my arena$/i.test(String(raw.name).trim()) || /^standard$/i.test(String(raw.name).trim()) || builtinArenas[cleanTitle(raw.name)]) raw.name = fileName;
       const d = sanitizeArena(raw);
       if (d && d.name !== 'Standard' && builtinArenas[d.name]) d.name = `${d.name} (${f})`;   // still clashing: keep both
@@ -5044,7 +5104,7 @@ function netTick(now) {
 }
 
 // ================= Camera & render =================
-const camPos = new THREE.Vector3(), camTarget = new THREE.Vector3();
+const camPos = new THREE.Vector3(), camTarget = new THREE.Vector3(), camHead = new THREE.Vector3();
 const ovPos = new THREE.Vector3(), ovLook = new THREE.Vector3(), ovLook2 = new THREE.Vector3(), ovSmooth = new THREE.Vector3(), ovLookS = new THREE.Vector3();
 let ovBlend = null;
 let camInit = false, camY = 0;
@@ -5328,8 +5388,28 @@ function render(dt, alpha) {
   camPos.copy(camTarget).addScaledVector(fwd, -Math.cos(camPitch) * dist);
   camPos.y += Math.sin(camPitch) * dist;
   camPos.y = Math.max(camPos.y, camY + 0.35);   // looking up: don't dip under the floor
+  // A wall between you and the camera: pull the camera in to just this side of the wall (snap in, ease back out)
+  let camClipped = false;
+  if (follow && arena.custom) {
+    camHead.set(fy.x, camY + 1.45, fy.z);
+    let tHit = 1;
+    for (const s of solids) {
+      if (s.h <= 0.05) continue;
+      const t = segmentEnterT(camHead, camPos, s);
+      if (t >= 0 && t < tHit) tHit = t;
+    }
+    if (tHit < 1) {
+      const len = camHead.distanceTo(camPos), keep = Math.max(0.5, tHit * len - 0.3) / len;
+      camPos.lerpVectors(camHead, camPos, Math.min(1, keep));
+      camClipped = true;
+    }
+  }
   if (!camInit) { camera.position.copy(camPos); camInit = true; }
-  camera.position.lerp(camPos, Math.min(1, dt * 18));
+  if (camClipped && camera.position.distanceTo(camHead) > camPos.distanceTo(camHead)) camera.position.copy(camPos);   // never sit behind the wall
+  else {   // normal follow; after a wall moved away, glide back out a bit slower so it doesn't pop
+    const backOut = !camClipped && follow && camera.position.distanceTo(camHead) < camPos.distanceTo(camHead) - 0.3;
+    camera.position.lerp(camPos, Math.min(1, dt * (backOut ? 7 : 18)));
+  }
   camera.lookAt(camTarget);
   // Round start: look down over the whole arena from high above your spawn; as you parachute in,
   // the view swoops down to the normal one behind you
@@ -5353,6 +5433,11 @@ function render(dt, alpha) {
     camera.lookAt(ovLook2);
   } else ovBlend = null;
   if (peek.on) peekCamera(dt);
+  {   // see-through walls follow the camera and your player
+    const me = localPlayer();
+    xray.uXrOn.value = SEE_THROUGH && me && me.alive && (state === 'play' || state === 'over') && !peek.on && !B.on ? 1 : 0;
+    if (xray.uXrOn.value) { xray.uXrCam.value.copy(camera.position); xray.uXrTgt.value.copy(me.mesh.position); xray.uXrTgt.value.y += 1.0; }
+  }
   { const hide = state === 'ready' || (follow && follow.dropIn);   // no aiming until you've landed
     $('reticle').style.visibility = hide ? 'hidden' : ''; if (hide) $('lockMark').style.display = 'none'; }
   if (follow && state !== 'menu' && state !== 'ready' && !follow.dropIn) updateAim(follow);
@@ -6202,6 +6287,10 @@ function startTest() {
 function stopTest() {
   B.testing = false;
   clearPlayers();
+  // the game's own screen bits aren't redrawn in the editor: put them away (health bar, pointer arrows, wall-hole)
+  $('hpWrap').style.display = 'none';
+  for (const el of document.querySelectorAll('#oppPtrs > div')) el.style.display = 'none';
+  xray.uXrOn.value = 0;
   state = 'menu';
   refreshHud();
   $('rulesBox').style.display = 'none';
