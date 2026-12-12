@@ -29,6 +29,16 @@
     font-weight: 600; font-size: 14px; cursor: pointer; }
   #leaveBtn { left: 8px; padding: 0 12px; font-size: 12px; }
   #helpBtn { left: 72px; width: 30px; }
+  #photoBtn { position: fixed; top: 8px; left: 108px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; }
+  /* Photo mode: everything frozen; the HUD stays up, except the bits pinned to the old view (health bar, pointer arrows) */
+  body.photo #hpWrap, body.photo #oppPtrs, body.photo #lockMark { visibility: hidden !important; }
+  #photoLayer { position: fixed; inset: 0; z-index: 50; display: none; touch-action: none; cursor: grab; }
+  #photoBar { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 51; display: none; align-items: center; gap: 10px;
+    background: rgba(30,42,56,0.85); color: #fff; font-size: 13px; padding: 6px 6px 6px 14px; border-radius: 20px; white-space: nowrap; transition: opacity 0.4s; max-width: 96vw; }
+  #photoBar.gone { opacity: 0; pointer-events: none; }
+  #photoBar span { overflow: hidden; text-overflow: ellipsis; }
+  #photoBar button { border: 0; border-radius: 14px; padding: 6px 12px; font-weight: 700; font-size: 13px; background: #FFC93C; color: #1E2A38; cursor: pointer; }
   /* Scoreboard: see-through plaques. Teams: one plaque per team, directly across from each other */
   #score { position: fixed; top: 8px; left: 8px; display: none; flex-direction: column; align-items: flex-start; gap: 4px;
     font-size: 13px; font-weight: 600; pointer-events: none; }
@@ -132,6 +142,11 @@
   .tbtn.nokeys small { display: none; }
   .tbtn.down { background: rgba(43,179,168,0.75); }
   #fireBtn.down { background: rgba(255,138,61,0.8); }
+  /* Auto fire (touch): no FIRE / grenade buttons, a small JUMP up high, the lower right is all aiming */
+  body.autofire #fireBtn, body.autofire #grenBtn { display: none !important; }
+  body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; bottom: auto; top: calc(max(54px, calc(env(safe-area-inset-top) + 46px)) + 68px); }   /* right under the power-up dials */
+  #wpnTag { position: fixed; left: 50%; top: calc(28.5% + 16px); transform: translateX(-50%); display: none; pointer-events: none; z-index: 4;
+    font-size: 15px; font-weight: 800; color: #1E2A38; background: rgba(255,255,255,0.8); border: 2px solid #E5484D; border-radius: 12px; padding: 1px 8px; white-space: nowrap; }
   #grenBtn.down { filter: brightness(0.85); }
   /* Aim reticle: where your shots are heading */
   #reticle { position: fixed; left: 50%; top: 28.5%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: none; pointer-events: none; transition: transform 0.1s;
@@ -261,11 +276,15 @@
   <div class="sens"><span>Turn speed</span><input id="sens_turn" type="range" min="0.3" max="3" step="0.1"><span id="sensv_turn"></span></div>
   <div class="sens"><span>Look up/down</span><input id="sens_pitch" type="range" min="0.3" max="3" step="0.1"><span id="sensv_pitch"></span></div>
   <div class="sens"><span>Sound</span><input id="sndTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
+  <div class="sens"><span>Auto fire (touch)</span><input id="autoTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <div class="sens"><span>Show speed</span><input id="perfTog" type="checkbox" style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <button id="hudClose">Close</button></div>
 <div id="perfBox"></div>
 <div id="helpBtn">?</div>
 <div id="leaveBtn">Lobby</div>
+<div id="photoBtn" title="Photo mode: freeze and fly the camera (P)">📷</div>
+<div id="photoLayer"></div>
+<div id="photoBar"><span>📷 Drag: look · 2 fingers: twist to turn, drag to slide, pinch to fly</span><button id="photoExit">Done</button></div>
 <div id="score"></div>
 <div id="scoreB"></div>
 <div id="clock"></div>
@@ -293,10 +312,11 @@
 <div id="glideWrap"><div id="glideBar"></div></div>
 <div id="stickKnob"></div>
 <div id="grenBtn" class="tbtn"><span id="grenIcon">💣</span><small>G / right-click</small><span id="grenStock"></span></div>
-<div id="dials"><div class="dial" id="dialFly" style="--c: rgba(127,200,232,0.95)">FLY<small></small></div></div>
+<div id="dials"><div class="dial" id="dialFly" style="--c: rgba(127,200,232,0.95)">FLY<small></small></div><div class="dial" id="dialLaser" style="--c: rgba(255,90,200,0.85)">LASER<small></small></div></div>
 <div id="fireBtn" class="tbtn">FIRE<small>Hold click</small></div>
 <div id="jumpBtn" class="tbtn">JUMP<small>Space</small></div>
 <div id="reticle"></div>
+<div id="wpnTag"></div>
 <div id="oppPtrs"></div>
 <div id="peekLayer"><div class="back">Drag to turn · tap to go back</div></div>
 <div id="lockMark"></div>
@@ -350,7 +370,7 @@
   <div id="bTools">
     <button data-t="up">▲ Raise</button><button data-t="down">▼ Lower</button><button data-t="ramp">Ramp</button>
     <button data-t="flat">Flatten</button><button data-t="hole">Hole / Floor</button><button data-t="clear">Clear selection</button><button id="bAdd" title="Keep what's selected and add to it (same as holding Ctrl)">+ Add</button>
-    <button data-t="color">Color</button><button data-t="pickup">Placement</button>
+    <button data-t="color">Color</button><button data-t="wood" title="Wooden squares break after enough hits and leave a hole">🪵 Wood</button><button data-t="pickup">Placement</button>
   </div>
   <div id="bColors"></div>
   <div id="bGhost"></div>
@@ -410,7 +430,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-11 11:10';
+const BUILD = '2026-12-12 12:55';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -599,35 +619,6 @@ const gradTex = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 180, 180,
 gradTex.minFilter = gradTex.magFilter = THREE.NearestFilter;
 gradTex.needsUpdate = true;
 const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: gradTex });
-// See-through walls: arena walls between the camera and your player are thinned out (a dithered hole, cone-shaped,
-// widest at the player), so you can always see yourself. Shadows are unaffected.
-const SEE_THROUGH = false;   // off: the camera now moves in front of walls instead (see "pull the camera in")
-const xray = { uXrCam: { value: new THREE.Vector3() }, uXrTgt: { value: new THREE.Vector3() }, uXrOn: { value: 0 } };
-function seeThrough(mat) {
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, xray);
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vXrW;\nvoid main() {')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vXrW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vXrW;
-uniform vec3 uXrCam; uniform vec3 uXrTgt; uniform float uXrOn;
-float xrBayer(vec2 p) {
-  ivec2 q = ivec2(mod(p, 4.0));
-  const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
-  return (m[q.x + q.y * 4] + 0.5) / 16.0;
-}
-void main() {
-  if (uXrOn > 0.5) {
-    vec3 sd = uXrTgt - uXrCam;
-    float L2 = dot(sd, sd), t = dot(vXrW - uXrCam, sd) / max(L2, 1e-4);
-    if (t > 0.0 && t < 0.9) {
-      float r = mix(0.45, 1.35, t), d = length(vXrW - (uXrCam + sd * t));
-      if (d < r && xrBayer(gl_FragCoord.xy) < smoothstep(r, r * 0.6, d) * 0.8) discard;   // middle: 20% of the wall stays
-    }
-  }`);
-  };
-  mat.customProgramCacheKey = () => 'xray';
-  return mat;
-}
 
 // ================= Solids (axis-aligned columns) =================
 const solids = [];
@@ -671,7 +662,7 @@ const cellOf = (x, z) => [Math.floor((x + GRID_HALF) / GRID_CELL), Math.floor((z
 function blankArenaData(name) {
   const h = new Array(GRID_N * GRID_N).fill(HOLE), o = (GRID_N - OLD_GRID_N) / 2;   // a 20 x 20 floor in the middle, empty squares around it
   for (let j = 0; j < OLD_GRID_N; j++) for (let i = 0; i < OLD_GRID_N; i++) h[(j + o) * GRID_N + i + o] = 0;
-  return { v: 2, name: name || 'My Arena', h, ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [] };
+  return { v: 2, name: name || 'My Arena', h, ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [], wood: {} };
 }
 // ramp = { d: 0 +x | 1 -x | 2 +z | 3 -z (direction it rises toward), a: level at low edge, b: level at high edge }
 function cornerLevels(data, i, j) {   // [x0z0, x1z0, x1z1, x0z1]
@@ -1146,7 +1137,7 @@ function surfaceY(x, z) {   // floor height under a point (custom arenas), 0 oth
   return Math.max(...lv) * LEVEL_M;
 }
 function arenaHash(data) {
-  const str = JSON.stringify([data.h, data.ramps, data.colors || {}, data.spawns, data.pickups || {}, data.hills || [], data.flags || [], !!data.night, data.shapes || []]);
+  const str = JSON.stringify([data.h, data.ramps, data.colors || {}, data.spawns, data.pickups || {}, data.hills || [], data.flags || [], !!data.night, data.shapes || [], data.wood || {}]);
   let h = 2166136261;
   for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
@@ -1157,7 +1148,7 @@ function upgradeArena(d) {
   const mapObj = (m) => { const out = {}; for (const [k, v] of Object.entries(m || {})) { const n = mv(k); if (n >= 0) out[n] = v; } return out; };
   const h = new Array(GRID_N * GRID_N).fill(HOLE);
   d.h.forEach((v, k) => { h[mv(k)] = v; });
-  return { ...d, h, ramps: mapObj(d.ramps), colors: mapObj(d.colors), pickups: mapObj(d.pickups),
+  return { ...d, h, ramps: mapObj(d.ramps), colors: mapObj(d.colors), pickups: mapObj(d.pickups), wood: mapObj(d.wood),
     hills: (d.hills || []).map(mv).filter((v) => v >= 0), flags: (d.flags || []).map((v) => (v == null ? null : mv(v) >= 0 ? mv(v) : null)),
     shapes: (d.shapes || []).map((sh) => (Array.isArray(sh) ? sh.map(mv).filter((v) => v >= 0) : sh)) };
 }
@@ -1189,6 +1180,10 @@ function sanitizeArena(d) {   // never trust stored / received arena data blindl
     const cells = [...new Set(sh.map(Number).filter((v) => Number.isInteger(v) && v >= 0 && v < GRID_N * GRID_N))];
     if (cells.length >= 3 && out.shapes.length < 60) out.shapes.push(cells);
   }
+  for (const k of Object.keys(d.wood || {})) {   // wooden squares (break after enough hits)
+    const idx = +k;
+    if (Number.isInteger(idx) && idx >= 0 && idx < GRID_N * GRID_N && out.h[idx] !== HOLE && !out.ramps[idx]) out.wood[idx] = 1;
+  }
   if (Array.isArray(d.flags)) for (let k = 0; k < 4; k++) out.flags[k] = d.flags[k] != null && okCell(+d.flags[k]) ? +d.flags[k] : null;
   out.spawns = Array.isArray(d.spawns) && d.spawns.length === 4 ? d.spawns.map((p) => [Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[0] || 0)), Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[1] || 0))]) : null;
   if (!spawnsValid(out)) out.spawns = generateSpawns(out);
@@ -1205,6 +1200,106 @@ const arena = { mode: null, key: '', round: false, custom: false, data: null, sp
 let staticSolids = [];
 const pickups = [];   // { kind, x, y, z, readyAt (host), up (client), mesh }
 
+// ---------- Wood: squares marked wood in the builder break after enough hits, leaving a hole ----------
+const WOOD_HP = 1, WOOD_BLAST = WOOD_HP;   // shots don't hurt wood; one grenade or missile blast breaks any wood in its reach
+const woodTex = (() => {   // planks: warm browns, grain lines, dark seams and nail heads
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const planks = 4, ph = 256 / planks, tones = ['#B9824B', '#A8723F', '#C48E55', '#AE7944'];
+  for (let k = 0; k < planks; k++) {
+    g.fillStyle = tones[k]; g.fillRect(0, k * ph, 256, ph);
+    for (let n = 0; n < 9; n++) {   // grain
+      g.strokeStyle = `rgba(90,52,22,${0.18 + Math.random() * 0.18})`; g.lineWidth = 1 + Math.random() * 1.5;
+      const y = k * ph + 4 + Math.random() * (ph - 8), a = Math.random() * 3 + 1;
+      g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= 256; x += 16) g.lineTo(x, y + Math.sin(x / 40 + n) * a);
+      g.stroke();
+    }
+    if (Math.random() < 0.8) {   // a knot
+      const kx = 30 + Math.random() * 196, ky = k * ph + ph / 2;
+      g.fillStyle = 'rgba(80,45,18,0.55)'; g.beginPath(); g.ellipse(kx, ky, 7, 4, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#5A3616'; g.fillRect(0, k * ph, 256, 3);   // seam
+    const off = (k % 2) * 128;   // board ends, staggered
+    g.fillRect((64 + off) % 256, k * ph, 3, ph);
+    g.fillStyle = '#3A2410';
+    for (const x of [(58 + off) % 256, (72 + off) % 256]) for (const y of [k * ph + 10, k * ph + ph - 10]) { g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+})();
+function woodCells(data) {   // wooden squares that can be wood (not ramps, not in angled shapes)
+  const inShape = new Set((data.shapes || []).flat());
+  return Object.keys(data.wood || {}).map(Number).filter((k) => data.h[k] !== HOLE && !data.ramps[k] && !inShape.has(k));
+}
+function withoutWood(data, cells) {   // the arena as if the wooden squares were holes (they're drawn and solid on their own)
+  if (!cells.length) return data;
+  const h = data.h.slice();
+  for (const k of cells) h[k] = HOLE;
+  return { ...data, h };
+}
+function woodGeometry(i, j, y0, y1) {   // a box for one square, with the planks the same size on every face
+  const g = new THREE.BoxGeometry(GRID_CELL - 0.01, y1 - y0, GRID_CELL - 0.01);
+  g.translate(cellX(i), (y0 + y1) / 2, cellZ(j));
+  const P = g.attributes.position, Nn = g.attributes.normal, uv = g.attributes.uv;
+  for (let v = 0; v < P.count; v++) {
+    const x = P.getX(v), y = P.getY(v), z = P.getZ(v), nx = Math.abs(Nn.getX(v)), ny = Math.abs(Nn.getY(v));
+    if (ny > 0.5) uv.setXY(v, x / 2, z / 2); else if (nx > 0.5) uv.setXY(v, z / 2, y / 2); else uv.setXY(v, x / 2, y / 2);
+  }
+  return g;
+}
+function makeWoodMesh(i, j, y0, y1) {
+  const m = new THREE.Mesh(woodGeometry(i, j, y0, y1), new THREE.MeshToonMaterial({ map: woodTex, gradientMap: gradTex }));
+  m.castShadow = true; m.receiveShadow = true; m.userData.wood = true;
+  return m;
+}
+function buildWood(src, TB) {   // in-game wooden squares: mesh + solid + hit points each
+  arena.wood = new Map(); arena.woodBroken = new Set();
+  for (const k of woodCells(src)) {
+    const i = k % GRID_N, j = Math.floor(k / GRID_N), top = src.h[k] * LEVEL_M;
+    const mesh = makeWoodMesh(i, j, TB, top);
+    scene.add(mesh); arena.objs.push(mesh);
+    const sd = plainSolid(cellX(i), cellZ(j), GRID_CELL, GRID_CELL, TB, top - TB);
+    sd.wood = k; arena.solids.push(sd);
+    arena.wood.set(k, { s: sd, mesh, hp: WOOD_HP });
+  }
+}
+function woodHit(k, n) {   // host / solo: a wooden square takes n hits
+  if (role === 'client') return;
+  const w = arena.wood && arena.wood.get(k);
+  if (!w || w.hp <= 0) return;
+  w.hp -= n;
+  if (w.hp <= 0) breakWood(k); else tintWood(w);
+}
+function tintWood(w) { w.mesh.material.color.setScalar(0.45 + 0.55 * Math.max(0, w.hp) / WOOD_HP); }   // darker the more it's hit
+function breakWood(k, quiet = false) {   // gone, with a hole where it stood
+  const w = arena.wood && arena.wood.get(k);
+  if (!w || arena.woodBroken.has(k)) return;
+  w.hp = 0; arena.woodBroken.add(k);
+  scene.remove(w.mesh); w.mesh.visible = false;
+  for (const arr of [solids, arena.solids]) { const at = arr.indexOf(w.s); if (at >= 0) arr.splice(at, 1); }
+  arena.data.h[k] = HOLE;
+  const rail = arena.woodRails && arena.woodRails.get(k);   // its stretch of rail goes too, and nothing stops you at that edge now
+  if (rail) { scene.remove(rail); rail.visible = false; }
+  const F = arena.fence;
+  if (F) {
+    const N = GRID_N, i = k % N, j = Math.floor(k / N);
+    F.solid[k] = 0;
+    F.z[j * N + i] = 0; F.z[(j + 1) * N + i] = 0; F.x[j * (N + 1) + i] = 0; F.x[j * (N + 1) + i + 1] = 0;
+  }
+  nav.again = 0;   // bots: look at the ground again
+  if (!quiet) {
+    const x = cellX(k % GRID_N), z = cellZ(Math.floor(k / GRID_N)), y = Math.max(0.5, w.s.max.y - 0.5);
+    spawnConfetti(x, y, z, 0xA8723F);   // splinters
+    sfx.boom(sfxVol(x, z) * 0.6);
+  }
+}
+// The match starts again: put back any wood that was broken
+function restoreWood() {
+  if (arena.custom && arena.woodBroken && arena.woodBroken.size) { arena.key = ''; buildArena(arena.mode, arena.src); }
+  else if (arena.wood) for (const w of arena.wood.values()) { w.hp = WOOD_HP; tintWood(w); }
+}
 function buildArena(mode, data = null) {
   const key = mode + '|' + (data ? data.id : '');
   if (arena.key === key) return;
@@ -1216,7 +1311,9 @@ function buildArena(mode, data = null) {
   arena.mode = mode;
   setNight(nightPick ?? (data ? data.night !== false : true), data);   // the arena's own setting (night by default), unless picked in the menu
   arena.custom = !!data; arena.fence = null;
-  arena.data = data;
+  arena.src = data; arena.wood = null; arena.woodBroken = null;
+  const wc = data ? woodCells(data) : [];
+  arena.data = wc.length ? { ...data, h: data.h.slice() } : data;   // our own copy: broken wood becomes holes in it
   arena.round = !data && mode !== 'knockoff';
   arena.spawns = data ? data.spawns : arena.round ? ROUND_SPAWNS : SPAWNS;
   arena.top = data ? terrainTop(data) : 6;
@@ -1230,10 +1327,12 @@ function buildArena(mode, data = null) {
   }
   const [ca, cb] = MODE_FLOOR[mode] || MODE_FLOOR.elim;
   if (data) {
-    const mesh = new THREE.Mesh(terrainGeometry(data, ca), seeThrough(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex })));
+    const ground = withoutWood(data, wc);   // wooden squares are drawn and made solid on their own (they can break)
+    const mesh = new THREE.Mesh(terrainGeometry(ground, ca), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
     mesh.receiveShadow = true; mesh.castShadow = true;
     scene.add(mesh); arena.objs.push(mesh);
-    arena.solids.push(...(arena.regions ? regionSolids(data, arena.regions) : terrainSolids(data)));
+    arena.solids.push(...(arena.regions ? regionSolids(ground, arena.regions) : terrainSolids(ground)));
+    if (wc.length) buildWood(data, terrainBottom(data));
     // The edge still stops you (enforced in stepPlayer), but no wall is drawn: a waist-high rail shows the edge
     if (mode !== 'knockoff') addEdgeRail(data);
     return;
@@ -1322,7 +1421,8 @@ function computeFence(data) {
 }
 function addEdgeRail(data) {
   const F = arena.fence = computeFence(data);
-  const W = GRID_CELL * 0.92, R = 0.24, geos = [];
+  const W = GRID_CELL * 0.92, R = 0.24, geos = [], woodGeos = new Map();   // rails on wooden squares are kept apart (they go when the wood breaks)
+  arena.woodRails = new Map();
   const V = (a, b, c) => new THREE.Vector3(a, b, c);
   for (const [i, j, side] of F.edges) {
     const c = cornerLevels(data, i, j);
@@ -1342,7 +1442,14 @@ function addEdgeRail(data) {
     path.add(new THREE.LineCurve3(P(uA + R, at(uA + R)), P(uB - R, at(uB - R))));
     path.add(new THREE.QuadraticBezierCurve3(P(uB - R, at(uB - R)), P(uB, tB), P(uB, tB - R)));
     path.add(new THREE.LineCurve3(P(uB, tB - R), P(uB, yB)));
-    geos.push(new THREE.TubeGeometry(path, 24, 0.055, 6, false));
+    const tube = new THREE.TubeGeometry(path, 24, 0.055, 6, false), k = cellIdx(i, j);
+    if (data.wood && data.wood[k] && arena.wood && arena.wood.has(k)) { if (!woodGeos.has(k)) woodGeos.set(k, []); woodGeos.get(k).push(tube); }
+    else geos.push(tube);
+  }
+  for (const [k, gs] of woodGeos) {
+    const m = new THREE.Mesh(mergeGeos(gs), railMat);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m); arena.objs.push(m); arena.woodRails.set(k, m);
   }
   if (!geos.length) return;
   const m = new THREE.Mesh(mergeGeos(geos), railMat);
@@ -2161,7 +2268,7 @@ function humanName(slot) {
   return cleanName(c && c.name);
 }
 function startMatch(humanSlots) {
-  if (role !== 'client') { buildArena(settings.mode, currentArenaData()); sendArenaToAll(); }
+  if (role !== 'client') { buildArena(settings.mode, currentArenaData()); restoreWood(); sendArenaToAll(); }
   clearPlayers();
   if (role !== 'client') {
     teams.on = settings.teams; teams.of = [0, 1, 0, 1];   // teams: A = teal + blue, B = orange + purple (the host can swap people)
@@ -3432,6 +3539,13 @@ function throwGrenade(pl, tx, tz, ty = 0) {
   else pl.grenReadyAt = matchTime + GREN_COOLDOWN;
   return true;
 }
+function blastWood(x, y, z) {   // a grenade or missile going off breaks all wood within reach
+  if (arena.wood) for (const [k, w] of arena.wood) {
+    if (w.hp <= 0) continue;
+    const s2 = w.s, cx = THREE.MathUtils.clamp(x, s2.min.x, s2.max.x), cy = THREE.MathUtils.clamp(y, s2.min.y, s2.max.y), cz = THREE.MathUtils.clamp(z, s2.min.z, s2.max.z);
+    if (Math.hypot(cx - x, cy - y, cz - z) < GREN_R) woodHit(k, WOOD_BLAST);
+  }
+}
 function explode(x, y, z, owner) {
   blasts.push({ id: ++blastId, x, y, z, t: matchTime });
   spawnBlastFx(x, y, z);
@@ -3451,6 +3565,7 @@ function explode(x, y, z, owner) {
       hurt(pl, Math.round(GREN_DMG * (0.4 + 0.6 * f)), owner, 'Blown up!');
     }
   }
+  blastWood(x, y, z);
   for (const d of dynamics) {   // blasts also wear down lifts and covers
     if (d.hp <= 0 || d.disabled) continue;
     const cx = THREE.MathUtils.clamp(x, d.s.min.x, d.s.max.x), cz = THREE.MathUtils.clamp(z, d.s.min.z, d.s.max.z);
@@ -3470,6 +3585,11 @@ function updateGrenades(dt) {
     v.y -= GREN_G * dt;
     const ox = p.x, oy = p.y, oz = p.z;
     p.addScaledVector(v, dt);
+    // touching wood (its side or its top): goes off right there
+    if (arena.wood && !g.hitWood) {
+      const w1 = solidAt(tmpG.set(p.x, p.y, p.z)), w2 = w1 || solidAt(tmpG.set(p.x, p.y - GREN_BALL - 0.04, p.z));
+      if ((w1 && w1.wood !== undefined) || (w2 && w2.wood !== undefined)) { p.set(ox, oy, oz); g.hitWood = true; }
+    }
     // walls / sides of raised blocks, lifts, covers: bounce back (slanted sides at their real angle)
     const side = solidAt(tmpG.set(p.x, oy + GREN_BALL, p.z));
     if (side && side.poly) {
@@ -3505,7 +3625,7 @@ function updateGrenades(dt) {
     // spin as it rolls / tumbles
     const sp = Math.hypot(v.x, v.z);
     if (sp > 0.05 && g.landAt != null) { g.mesh.rotation.y = Math.atan2(v.x, v.z); g.mesh.rotation.x += sp * dt / GREN_BALL; }   // no spin in the air, only once it bounces
-    let boom = g.landAt != null && matchTime - g.landAt > GREN_FUSE;
+    let boom = (g.landAt != null && matchTime - g.landAt > GREN_FUSE) || !!g.hitWood;
     for (const pl of players) {   // direct hit
       if (boom || !pl.alive || !foes(pl.slot, g.owner)) continue;
       if (Math.hypot(pl.pos.x - p.x, pl.pos.z - p.z) < 0.55 && p.y > pl.pos.y && p.y < pl.pos.y + 1.8) boom = true;
@@ -3625,6 +3745,16 @@ function muzzleOf(pl) {   // where shots leave the gun, and which way they go (t
   }
   return { f, pos, to };
 }
+function woodAtPoint(pt) {   // the unbroken wooden square at (or right on the surface of) a point, or -1
+  if (!arena.wood) return -1;
+  const e = 0.08;
+  for (const [k, w] of arena.wood) {
+    if (w.hp <= 0) continue;
+    const a = w.s.min, b = w.s.max;
+    if (pt.x > a.x - e && pt.x < b.x + e && pt.y > a.y - e && pt.y < b.y + e && pt.z > a.z - e && pt.z < b.z + e) return k;
+  }
+  return -1;
+}
 function launchMissile(pl) {   // homing missile: one shot
   if (!(pl.missiles > 0) || state === 'menu') return;
   pl.missiles--;
@@ -3632,8 +3762,10 @@ function launchMissile(pl) {   // homing missile: one shot
   const { f, pos, to } = muzzleOf(pl);
   const lockSlot = pl.isBot ? (pl.bot.target ? pl.bot.target.slot : -1) : (pl.lockSlot ?? -1);
   const dir = (to ? to.clone() : f.clone()).normalize();
-  dir.y += 0.15; dir.normalize();
-  shots.push({ id: ++shotId, missile: true, pos, from: pos.clone(), vel: dir.multiplyScalar(MISSILE_SPEED), born: matchTime, owner: pl.slot, target: lockSlot, look: 0, mesh: spawnMissileMesh() });
+  // aimed at wood (nobody locked): it flies to that spot instead of hunting a player
+  const woodPt = !pl.isBot && lockSlot < 0 && pl.aimPt && woodAtPoint(pl.aimPt) >= 0 ? pl.aimPt.clone() : null;
+  if (!woodPt) { dir.y += 0.15; dir.normalize(); }
+  shots.push({ id: ++shotId, missile: true, pos, from: pos.clone(), vel: dir.multiplyScalar(MISSILE_SPEED), born: matchTime, owner: pl.slot, target: woodPt ? -1 : lockSlot, look: 0, mesh: spawnMissileMesh(), woodPt });
 }
 function updateShots(dt) {
   while (sparks.length && matchTime - sparks[0].t > 0.5) sparks.shift();
@@ -3698,6 +3830,7 @@ const msTo = new THREE.Vector3();
 function missileBoom(s, hitPl) {
   blasts.push({ id: ++blastId, x: s.pos.x, y: s.pos.y, z: s.pos.z, t: matchTime });
   spawnBlastFx(s.pos.x, s.pos.y, s.pos.z);
+  blastWood(s.pos.x, s.pos.y, s.pos.z);
   if (!hitPl) return;
   const hl = Math.hypot(s.vel.x, s.vel.z) || 1;
   pushPlayer(hitPl, (s.vel.x / hl) * KNOCK * 1.5, KNOCK_UP * 1.4, (s.vel.z / hl) * KNOCK * 1.5, STUN * 1.5);
@@ -3707,8 +3840,15 @@ function missileBoom(s, hitPl) {
 function stepMissile(s, dt) {   // returns true when it's done
   // pick up a target if it has none: nearest player it can see, roughly ahead
   s.look -= dt;
-  let tgt = players.find((p) => p.slot === s.target && p.alive);
-  if (!tgt && s.look <= 0) {
+  let tgt = s.woodPt ? null : players.find((p) => p.slot === s.target && p.alive);
+  if (s.woodPt) {   // headed for a spot on some wood: turn toward it
+    msTo.copy(s.woodPt).sub(s.pos).normalize();
+    const dir = s.vel.clone().normalize();
+    const ang = Math.acos(THREE.MathUtils.clamp(dir.dot(msTo), -1, 1));
+    if (ang > 1e-3) dir.lerp(msTo, Math.min(1, (MISSILE_TURN * dt) / ang)).normalize();
+    s.vel.copy(dir).multiplyScalar(MISSILE_SPEED);
+    if (s.pos.distanceTo(s.woodPt) < 0.6 && woodAtPoint(s.woodPt) < 0) s.woodPt = null;   // that wood's already gone: hunt players again
+  } else if (!tgt && s.look <= 0) {
     s.look = 0.4;
     let best = 1e9;
     for (const p of players) {
@@ -4113,6 +4253,7 @@ canvas.addEventListener('pointerdown', (e) => {
     stick.ox = stick.x = e.clientX; stick.oy = stick.y = e.clientY;
   } else if (look.id === null) {
     look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY;
+    look.sx = e.clientX; look.sy = e.clientY; look.at = performance.now();
   } else return;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
@@ -4146,7 +4287,13 @@ function endPointer(e) {
     return;
   }
   if (e.pointerId === stick.id) { stick.id = null; placeStick(); }
-  if (e.pointerId === look.id) look.id = null;
+  if (e.pointerId === look.id) {
+    look.id = null;
+    const now = performance.now();
+    if (autoOn() && e.type === 'pointerup' && now - look.at < 260 && Math.hypot(e.clientX - look.sx, e.clientY - look.sy) < 14) {   // a tap
+      if (now - lastTapAt < 380) { toggleWeapon(); lastTapAt = 0; } else lastTapAt = now;
+    }
+  }
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
@@ -4215,7 +4362,9 @@ const hud = $('hud'), helpBtn = $('helpBtn');
 let helpOn = false;
 function setTouchMode(on) {
   touchMode = on;
-  $('hudText').innerHTML = on
+  $('hudText').innerHTML = on && autoFire
+    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone)<br><b>Double-tap</b> the right side: fire your 🚀 missile if you have one, otherwise throw a 💣 grenade, where you aim &nbsp; <b>JUMP</b> hold to glide'
+    : on
     ? '<b>Left thumb</b>: joystick (up/down = forward/back, left/right = sidestep)<br><b>Right thumb</b>: drag anywhere on the right half to turn and look up/down<br><b>FIRE</b> hold to shoot &nbsp; <b>💣</b> tap to throw a grenade where you look (becomes <b>🚀</b> when you have a missile) &nbsp; <b>JUMP</b> hold to glide'
     : '<b>Click</b> the game to aim with the mouse (Esc gives the mouse back)<br><b>W/S</b> forward/back &nbsp; <b>A/D</b> sidestep &nbsp; <b>Mouse</b> turn and look &nbsp; <b>Hold left button</b> (or F) shoot<br><b>Right-click</b> (or G) grenade where you look, or fire your missile &nbsp; <b>Space</b> jump, hold to glide';
   refreshHud();
@@ -4235,6 +4384,8 @@ function refreshHud() {
   canvas.style.cursor = playing && !touchMode ? 'crosshair' : '';
   hud.style.display = playing && helpOn ? 'block' : 'none';
   helpBtn.style.display = playing && !helpOn ? 'flex' : 'none';
+  $('photoBtn').style.display = playing && !helpOn ? 'flex' : 'none';
+  document.body.classList.toggle('autofire', autoOn());
   $('leaveBtn').style.display = playing && !B.testing ? 'flex' : 'none';
   $('score').style.display = playing ? 'flex' : 'none';
   if (!playing) { $('scoreB').style.display = 'none'; document.body.classList.remove('teams', 'won'); }
@@ -4247,6 +4398,37 @@ function refreshHud() {
 $('sndTog').checked = sfxOn;
 $('sndTog').addEventListener('change', (e) => { sfxOn = e.target.checked; try { localStorage.setItem('botgliders-sound', sfxOn ? 'on' : 'off'); } catch (err) {} });
 $('sndTog').addEventListener('pointerdown', (e) => e.stopPropagation());
+// Auto fire (touch screens): your gun fires by itself while the reticle is red (on someone). Double-tap the
+// right side to ready your grenade / missile instead; it's thrown at the next target, then you're back on the gun.
+let autoFire = true;
+try { autoFire = localStorage.getItem('botgliders-autofire') !== 'off'; } catch (e) {}
+$('autoTog').checked = autoFire;
+$('autoTog').addEventListener('change', (e) => { autoFire = e.target.checked; try { localStorage.setItem('botgliders-autofire', autoFire ? 'on' : 'off'); } catch (err) {} weapon2 = false; fireTouch = false; setTouchMode(touchMode); });
+$('autoTog').addEventListener('pointerdown', (e) => e.stopPropagation());
+const autoOn = () => autoFire && touchMode;
+let weapon2 = false, w2Next = 0, lastTapAt = 0;
+function hasSecondary(me) { return me && me.alive && (me.missiles > 0 || (me.grenStock || 0) > 0 || grenadeCooldownLeft() <= 0); }
+function toggleWeapon() {   // double-tap: fire your missile if you have one, otherwise throw a grenade, right away, where you aim
+  const me = localPlayer();
+  if (!me || !me.alive || state === 'menu' || !canAct() || me.dropIn) return;
+  if (me.missiles > 0 || grenadeCooldownLeft() <= 0) secondAction();
+  else flash('Grenade not ready yet');
+}
+function autoFireTick() {
+  if (!autoOn()) return;
+  const me = localPlayer();
+  const onTarget = !!aim.lock && me && me.alive && canAct() && !me.dropIn && state === 'play';
+  if (weapon2) {
+    fireTouch = false;
+    if (!(me && me.alive && me.missiles > 0)) { weapon2 = false; return; }   // missile gone: back to the gun
+    if (onTarget && performance.now() > w2Next) {
+      const last = me.missiles <= 1;
+      secondAction();   // launch at the target
+      w2Next = performance.now() + 600;
+      if (last) weapon2 = false;
+    }
+  } else fireTouch = onTarget;
+}
 $('perfTog').addEventListener('change', (e) => { perf.show = e.target.checked; $('perfBox').style.display = perf.show ? 'block' : 'none'; });
 $('perfTog').addEventListener('pointerdown', (e) => e.stopPropagation());
 $('hudClose').addEventListener('click', (e) => { e.stopPropagation(); helpOn = false; refreshHud(); });
@@ -4409,7 +4591,7 @@ function drawArenaMap(data) {
     const k = cellIdx(i, j), hv = data.h[k], r = data.ramps[k];
     if (hv === HOLE && !r) continue;
     const lv = r ? (r.a + r.b) / 2 : hv;
-    base.set(data.colors[k] || '#C4BCAC');
+    base.set(data.wood && data.wood[k] ? '#B9824B' : data.colors[k] || '#C4BCAC');   // wood: brown
     shade.copy(base).offsetHSL(0, 0, Math.max(-0.4, Math.min(0.32, lv * 0.11)));   // higher = lighter
     g.fillStyle = '#' + shade.getHexString();
     g.fillRect(X(i), Y(j), cs + 0.5, cs + 0.5);
@@ -4615,7 +4797,7 @@ function updateScoreUi(dt) {
   const sb = el.style.display !== 'none' && el.innerHTML ? Math.max(el.getBoundingClientRect().bottom, teams.on && elB.innerHTML ? elB.getBoundingClientRect().bottom : 0) + 6 : 8;
   if (Math.abs((updateScoreUi.btnTop || 0) - sb) > 0.5) {
     updateScoreUi.btnTop = sb;
-    $('leaveBtn').style.top = $('helpBtn').style.top = sb + 'px';
+    $('leaveBtn').style.top = $('helpBtn').style.top = $('photoBtn').style.top = sb + 'px';
   }
   const b = $('banner');
   if (state === 'ready') {   // the rules dialog is up instead
@@ -4929,7 +5111,7 @@ function packSnapshot() {
     dy: dynamics.map((d) => [d.up ? 1 : 0, r2(d.from), r2(d.to), r2(d.t0), d.hp]),
     kh: isKoth() ? [r2(koth.fromX), r2(koth.fromZ), r2(koth.toX), r2(koth.toZ), r2(koth.moveT0), r2(koth.elapsed), r2(koth.nextMove), r2(koth.fromY || 0), r2(koth.toY || 0)] : null,
     nm: players.map((p) => p.name),
-    tm: [teams.on ? 1 : 0, ...teams.of], kt: killTarget, ct: capTarget, cp: [...caps, ...teamCaps], nt: isNight ? 1 : 0,
+    tm: [teams.on ? 1 : 0, ...teams.of], kt: killTarget, ct: capTarget, wb: arena.woodBroken ? [...arena.woodBroken] : [], wh: arena.wood ? [...arena.wood].filter(([, w]) => w.hp > 0 && w.hp < WOOD_HP).map(([k, w]) => [k, w.hp]) : [], cp: [...caps, ...teamCaps], nt: isNight ? 1 : 0,
     fl: flags.map((f) => [f.slot, r2(f.x), r2(f.y), r2(f.z), f.carrier, f.home ? 1 : 0]),
   };
 }
@@ -4982,6 +5164,13 @@ function applySnapshotStructure(d) {
   }
   if (Array.isArray(d.tm)) { teams.on = !!d.tm[0]; for (let k = 0; k < 4; k++) teams.of[k] = d.tm[k + 1] ? 1 : 0; }
   if (d.kt) killTarget = d.kt;
+  if (arena.wood && Array.isArray(d.wb)) {   // wood: broken / worn, as the host has it
+    const wb = new Set(d.wb.map(Number));
+    if ([...arena.woodBroken].some((k) => !wb.has(k))) { arena.key = ''; buildArena(arena.mode, arena.src); }   // new match: wood is back
+    for (const k of wb) if (!arena.woodBroken.has(k)) breakWood(k);
+    const worn = new Map((Array.isArray(d.wh) ? d.wh : []).map((e) => [+e[0], +e[1]]));
+    for (const [k, w] of arena.wood) if (w.hp > 0) { const hp = worn.get(k) ?? WOOD_HP; if (hp !== w.hp) { w.hp = hp; tintWood(w); } }
+  }
   if (d.ct) capTarget = d.ct;
   if (Array.isArray(d.cp)) {
     const me = localPlayer();
@@ -5433,11 +5622,6 @@ function render(dt, alpha) {
     camera.lookAt(ovLook2);
   } else ovBlend = null;
   if (peek.on) peekCamera(dt);
-  {   // see-through walls follow the camera and your player
-    const me = localPlayer();
-    xray.uXrOn.value = SEE_THROUGH && me && me.alive && (state === 'play' || state === 'over') && !peek.on && !B.on ? 1 : 0;
-    if (xray.uXrOn.value) { xray.uXrCam.value.copy(camera.position); xray.uXrTgt.value.copy(me.mesh.position); xray.uXrTgt.value.y += 1.0; }
-  }
   { const hide = state === 'ready' || (follow && follow.dropIn);   // no aiming until you've landed
     $('reticle').style.visibility = hide ? 'hidden' : ''; if (hide) $('lockMark').style.display = 'none'; }
   if (follow && state !== 'menu' && state !== 'ready' && !follow.dropIn) updateAim(follow);
@@ -5508,7 +5692,13 @@ function render(dt, alpha) {
     const lz = me.alive ? me.laserLeft || 0 : 0;
     fireBtn.classList.toggle('laser', lz > 0);
     if (lz > 0) fireBtn.style.setProperty('--l', (360 * Math.min(1, lz / LASER_TIME)).toFixed(0) + 'deg');
-  } else { setDial('dialFly', 0, 1); fireBtn.classList.remove('laser'); }
+    setDial('dialLaser', autoOn() ? lz : 0, LASER_TIME);   // no FIRE button to show it on
+    // auto fire: which weapon is ready, under the reticle
+    const wt = $('wpnTag'), show = autoOn() && weapon2 && me.alive;
+    const txt = show ? '🚀 ready' : '';
+    if (wt.textContent !== txt) wt.textContent = txt;
+    wt.style.display = show ? 'block' : 'none';
+  } else { setDial('dialFly', 0, 1); setDial('dialLaser', 0, 1); fireBtn.classList.remove('laser'); $('wpnTag').style.display = 'none'; }
   let showHp = state !== 'menu' && arena.mode !== 'knockoff' && me && me.alive && !me.dropIn;
   if (showHp) {   // small bar floating just above my head
     tmpEye.copy(me.mesh.position); tmpEye.y += PLAYER_H + 0.2; tmpEye.project(camera);
@@ -5657,9 +5847,15 @@ function bRebuild(quiet = false) {
   // again once nothing in them is selected
   const skip = bShapeSkip();
   B.skipKey = [...skip].join(',');
-  bTerrain = new THREE.Mesh(terrainGeometry(B.data, 0xE2DACB, skip), bMat);
+  const bwc = woodCells(B.data);
+  bTerrain = new THREE.Mesh(terrainGeometry(withoutWood(B.data, bwc), 0xE2DACB, skip), bMat);
   bHolePlane.position.y = terrainBottom(B.data);
   bGroup.add(bTerrain);
+  B.woodMeshes = [];
+  for (const k of bwc) {   // wooden squares: planks, so you can see which ones break
+    const m = makeWoodMesh(k % GRID_N, Math.floor(k / GRID_N), terrainBottom(B.data), B.data.h[k] * LEVEL_M);
+    bGroup.add(m); B.woodMeshes.push(m);
+  }
   // square outlines on top of every square
   const pts = [];
   for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
@@ -5767,7 +5963,7 @@ function bRebuildSel(quiet = false) {
 function bPick(cx, cy) {
   const r = $b('bTouch').getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), bCam);
-  const hit = raycaster.intersectObjects([bTerrain, bHolePlane], false)[0];
+  const hit = raycaster.intersectObjects([bTerrain, ...(B.woodMeshes || []), bHolePlane], false)[0];
   if (!hit) return -1;
   let n = hit.face && hit.object !== bHolePlane ? hit.face.normal : new THREE.Vector3(0, 1, 0);
   if (hit.point.y < -0.02 && raycaster.ray.direction.y < -1e-3) {   // below floor level: an empty square is picked where its grid lines are drawn
@@ -6133,6 +6329,17 @@ function bAfterEdit(quiet = false) {
 }
 document.querySelectorAll('#bTools button[data-t]').forEach((btn) => btn.addEventListener('click', () => {
   const t = btn.dataset.t, d = B.data;
+  if (t === 'wood') {   // switch wood on / off for the selected squares
+    if (!B.sel.size) { bMsg('Select some squares first, then tap Wood.'); return; }
+    B.data.wood ||= {};
+    const ok = [...B.sel].filter((k) => B.data.h[k] !== HOLE && !B.data.ramps[k]);
+    if (!ok.length) { bMsg('Wood goes on squares with floor (not holes or ramps).'); return; }
+    const allWood = ok.every((k) => B.data.wood[k]);
+    for (const k of ok) { if (allWood) delete B.data.wood[k]; else B.data.wood[k] = 1; }
+    bRebuild(true);
+    bMsg(allWood ? 'Wood taken off: these squares are solid again.' : `Wood: ${ok.length} square${ok.length > 1 ? 's' : ''}. Shots don't hurt it, but one grenade or missile breaks it, leaving a hole.`);
+    return;
+  }
   if (t === 'color') {
     $b('bPickups').style.display = 'none';
     const box = $b('bColors');
@@ -6193,7 +6400,7 @@ $b('bOpen').addEventListener('change', (e) => {
 $b('bExport').addEventListener('click', () => {
   const name = cleanTitle($b('bName').value) || B.data.name || 'My Arena';
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
-  const out = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
+  const out = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {} };
   const file = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'arena';
   const done = () => bMsg(`Exported "${file}.json". Upload it to the arenas folder on GitHub to make it built-in.`);
   if (artifactDownloads) {   // inside the claude.ai preview, files go through its save dialog
@@ -6230,7 +6437,7 @@ $b('bSave').addEventListener('click', () => {
   B.data.name = name;
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
   const all = loadArenas();
-  all[name] = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [] };
+  all[name] = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {} };
   if (!saveArenas(all)) { bMsg("Couldn't save (this browser blocked storage)."); return; }
   settings.arena = name;
   try { localStorage.setItem('botgliders-arena', name); } catch (e) {}
@@ -6287,10 +6494,9 @@ function startTest() {
 function stopTest() {
   B.testing = false;
   clearPlayers();
-  // the game's own screen bits aren't redrawn in the editor: put them away (health bar, pointer arrows, wall-hole)
+  // the game's own screen bits aren't redrawn in the editor: put them away (health bar, pointer arrows)
   $('hpWrap').style.display = 'none';
   for (const el of document.querySelectorAll('#oppPtrs > div')) el.style.display = 'none';
-  xray.uXrOn.value = 0;
   state = 'menu';
   refreshHud();
   $('rulesBox').style.display = 'none';
@@ -6356,13 +6562,132 @@ function perfTick(now, dt) {
       `res ${renderer.getPixelRatio().toFixed(2)}× · ${i.calls} draws · ${Math.round(i.triangles / 1000)}k tris · ${shots.length} shots`;
   }
 }
+// ---------- Photo mode: freeze the picture, fly the camera, take a screenshot ----------
+// Everything on screen stops (players, shots, sparks, water). In a solo game the match pauses too; online,
+// the game carries on underneath (it can't stop for everyone) and jumps to now when you're done.
+const photo = { on: false, pos: new THREE.Vector3(), yaw: 0, pitch: 0, ptrs: new Map(), keys: new Set(), hideAt: 0, pinch: 0, mid: null, ang: null };
+function photoShowBar() { $('photoBar').classList.remove('gone'); photo.hideAt = performance.now() + 2500; }
+function enterPhoto() {
+  if (photo.on || state === 'menu' || B.on) return;
+  photo.on = true;
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
+  photo.pos.copy(camera.position);
+  const d = new THREE.Vector3(); camera.getWorldDirection(d);
+  photo.yaw = Math.atan2(-d.x, -d.z); photo.pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+  photo.ptrs.clear(); photo.keys.clear(); photo.pinch = 0; photo.mid = null; photo.ang = null;
+  document.body.classList.add('photo');
+  $('photoLayer').style.display = 'block'; $('photoBar').style.display = 'flex';
+  photoShowBar();
+}
+function exitPhoto() {
+  if (!photo.on) return;
+  photo.on = false;
+  document.body.classList.remove('photo');
+  $('photoLayer').style.display = 'none'; $('photoBar').style.display = 'none';
+  last = performance.now(); acc = 0;   // don't try to catch up on the time spent posing
+}
+$('photoBtn').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); enterPhoto(); });
+$('photoExit').addEventListener('click', (e) => { e.stopPropagation(); exitPhoto(); });
+$('photoExit').addEventListener('pointerdown', (e) => e.stopPropagation());
+const PL = $('photoLayer');
+PL.addEventListener('contextmenu', (e) => e.preventDefault());
+PL.addEventListener('pointerdown', (e) => {
+  photoShowBar();
+  photo.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
+  try { PL.setPointerCapture(e.pointerId); } catch (err) {}
+  photo.pinch = 0; photo.mid = null; photo.ang = null;
+});
+PL.addEventListener('pointermove', (e) => {
+  const p = photo.ptrs.get(e.pointerId);
+  if (!p) return;
+  photoShowBar();
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  const fwd = new THREE.Vector3(-Math.sin(photo.yaw) * Math.cos(photo.pitch), Math.sin(photo.pitch), -Math.cos(photo.yaw) * Math.cos(photo.pitch));
+  const rightV = new THREE.Vector3(Math.cos(photo.yaw), 0, -Math.sin(photo.yaw));
+  if (photo.ptrs.size >= 2) {   // two fingers: twist to turn, drag to slide, pinch to fly forward / back
+    const [a, b] = [...photo.ptrs.values()];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+    if (photo.ang !== null) {
+      let da = ang - photo.ang;
+      if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
+      photo.yaw -= da * 1.4;   // twist clockwise: turn right
+    }
+    photo.ang = ang;
+    if (photo.mid) {
+      const k = 0.03;
+      photo.pos.addScaledVector(rightV, -(mid.x - photo.mid.x) * k);
+      photo.pos.y += (mid.y - photo.mid.y) * k;
+    }
+    if (photo.pinch) photo.pos.addScaledVector(fwd, (dist - photo.pinch) * 0.05);
+    photo.mid = mid; photo.pinch = dist;
+    return;
+  }
+  if (e.pointerType === 'mouse' && (p.b === 2 || p.b === 1 || e.shiftKey)) {   // mouse: right / middle drag slides
+    photo.pos.addScaledVector(rightV, -dx * 0.03); photo.pos.y += dy * 0.03;
+    return;
+  }
+  photo.yaw -= dx * 0.008;   // one finger / left drag: look around
+  photo.pitch = Math.max(-1.5, Math.min(1.5, photo.pitch - dy * 0.006));
+});
+const photoUp = (e) => { photo.ptrs.delete(e.pointerId); photo.pinch = 0; photo.mid = null; photo.ang = null; };
+PL.addEventListener('pointerup', photoUp); PL.addEventListener('pointercancel', photoUp);
+PL.addEventListener('wheel', (e) => {   // mouse wheel: fly forward / back
+  e.preventDefault(); photoShowBar();
+  const fwd = new THREE.Vector3(-Math.sin(photo.yaw) * Math.cos(photo.pitch), Math.sin(photo.pitch), -Math.cos(photo.yaw) * Math.cos(photo.pitch));
+  photo.pos.addScaledVector(fwd, -e.deltaY * 0.01);
+}, { passive: false });
+addEventListener('keydown', (e) => {
+  if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (!photo.on) { if (e.code === 'KeyP' && state !== 'menu' && !B.on) enterPhoto(); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') { exitPhoto(); e.stopPropagation(); return; }
+  photo.keys.add(e.code); e.stopPropagation(); e.preventDefault(); photoShowBar();
+}, true);
+addEventListener('keyup', (e) => { if (photo.on) { photo.keys.delete(e.code); e.stopPropagation(); } }, true);
+function photoFrame(dt) {
+  const k = photo.keys, sp = (k.has('ShiftLeft') || k.has('ShiftRight') ? 20 : 8) * dt;
+  const fwd = new THREE.Vector3(-Math.sin(photo.yaw) * Math.cos(photo.pitch), Math.sin(photo.pitch), -Math.cos(photo.yaw) * Math.cos(photo.pitch));
+  const rightV = new THREE.Vector3(Math.cos(photo.yaw), 0, -Math.sin(photo.yaw));
+  if (k.has('KeyW')) photo.pos.addScaledVector(fwd, sp);
+  if (k.has('KeyS')) photo.pos.addScaledVector(fwd, -sp);
+  if (k.has('KeyD')) photo.pos.addScaledVector(rightV, sp);
+  if (k.has('KeyA')) photo.pos.addScaledVector(rightV, -sp);
+  if (k.has('KeyE') || k.has('Space')) photo.pos.y += sp;
+  if (k.has('KeyQ') || k.has('KeyC')) photo.pos.y -= sp;
+  if (k.has('ArrowLeft')) photo.yaw += dt * 1.5;
+  if (k.has('ArrowRight')) photo.yaw -= dt * 1.5;
+  if (k.has('ArrowUp')) photo.pitch = Math.min(1.5, photo.pitch + dt * 1.2);
+  if (k.has('ArrowDown')) photo.pitch = Math.max(-1.5, photo.pitch - dt * 1.2);
+  camera.position.copy(photo.pos);
+  camera.rotation.set(photo.pitch, photo.yaw, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  if (performance.now() > photo.hideAt) $('photoBar').classList.add('gone');   // out of the picture
+  renderer.clear();   // (the game draws in passes, so clearing is up to us) - sky, planets, sea all redrawn
+  renderer.render(scene, camera);
+}
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const tStart = performance.now();
   if (!B.on) perfTick(now, dt);
   if (B.on) { bRender(dt); requestAnimationFrame(frame); return; }   // Arena builder screen
+  if (photo.on) {   // photo mode: the picture is frozen; an online host keeps the match running for everyone else
+    if (state === 'menu' || B.on) exitPhoto();
+    else {
+      if (role === 'host') {
+        const me = localPlayer();
+        if (me) Object.assign(me.inp, { x: 0, z: 0, jump: false, fire: false });
+        acc += dt;
+        while (acc >= STEP) { step(STEP); acc -= STEP; }
+        if (me) Object.assign(me.inp, { x: 0, z: 0, jump: false, fire: false });
+      }
+      netTick(now);
+      photoFrame(dt);
+      requestAnimationFrame(frame); return;
+    }
+  }
   readInput();
+  autoFireTick();
   localYaw -= input.turn * TURN_RATE * dt;
   if (role !== 'client') {
     applyLocalInput();
