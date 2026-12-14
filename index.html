@@ -21,9 +21,10 @@
     font-size: 22px; font-weight: 700; color: #1E2A38; background: rgba(255,255,255,0.85); padding: 2px 14px; border-radius: 12px;
     font-variant-numeric: tabular-nums; }
   #clock.low { color: #E5484D; }
-  #hud { position: fixed; top: 48px; left: 50%; transform: translateX(-50%); font-size: 12px; line-height: 1.45; display: none;
-    background: none; padding: 8px 12px; width: min(420px, 80vw); z-index: 8; text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 8px rgba(255,255,255,0.9); }
-  #hud b { font-weight: 600; }
+  #hud { position: fixed; top: 48px; left: 50%; transform: translateX(-50%); font-size: 14px; line-height: 1.5; display: none; color: #1E2A38;
+    background: rgba(255,255,255,0.97); border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,0.3); padding: 12px 16px; width: min(440px, 88vw); z-index: 8;
+    max-height: calc(100vh - 64px); overflow-y: auto; box-sizing: border-box; }   /* plain dark text on a white card: readable on any background */
+  #hud b { font-weight: 700; }
   #helpBtn, #leaveBtn { position: fixed; top: 8px; height: 30px; border-radius: 15px; display: none;
     align-items: center; justify-content: center; background: rgba(255,255,255,0.78);
     font-weight: 600; font-size: 14px; cursor: pointer; }
@@ -144,7 +145,7 @@
   #fireBtn.down { background: rgba(255,138,61,0.8); }
   /* Auto fire (touch): no FIRE / grenade buttons, a small JUMP up high, the lower right is all aiming */
   body.autofire #fireBtn, body.autofire #grenBtn { display: none !important; }
-  body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; top: auto; bottom: 115px; }   /* centre a bit above the joystick's (which sits 106 px up): easy thumb reach */
+  body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; top: auto; bottom: 176px; }   /* just above the top of the joystick's ring (ring top = 106 + 62 = 168 px up) */
   #wpnTag { position: fixed; left: 50%; top: calc(28.5% + 16px); transform: translateX(-50%); display: none; pointer-events: none; z-index: 4;
     font-size: 15px; font-weight: 800; color: #1E2A38; background: rgba(255,255,255,0.8); border: 2px solid #E5484D; border-radius: 12px; padding: 1px 8px; white-space: nowrap; }
   #grenBtn.down { filter: brightness(0.85); }
@@ -449,7 +450,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-14 09:10';
+const BUILD = '2026-12-14 09:50';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -2942,7 +2943,7 @@ function moveHorizontal(pl, axis, amount) {
   p[axis] += amount;
   for (const s of solids) {
     const step = s.max.y - p.y <= MANTLE_MAX;   // low enough to step onto: normal body; a wall: keep the wider gap
-    const R = step || s.discR ? PLAYER_R : WALL_GAP;
+    const R = step || s.discR ? PLAYER_R : s.poly ? 0.6 : WALL_GAP;   // slanted walls: a bit closer, so diagonal gaps between them stay walkable
     if (!overlaps(p.x, p.y, p.z, s, R)) continue;
     if (step && !blockedAt(p.x, s.max.y + E, p.z)) {
       p.y = s.max.y;
