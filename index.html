@@ -144,7 +144,7 @@
   #fireBtn.down { background: rgba(255,138,61,0.8); }
   /* Auto fire (touch): no FIRE / grenade buttons, a small JUMP up high, the lower right is all aiming */
   body.autofire #fireBtn, body.autofire #grenBtn { display: none !important; }
-  body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; bottom: auto; top: calc(max(54px, calc(env(safe-area-inset-top) + 46px)) + 68px); }   /* right under the power-up dials */
+  body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; top: auto; bottom: 115px; }   /* centre a bit above the joystick's (which sits 106 px up): easy thumb reach */
   #wpnTag { position: fixed; left: 50%; top: calc(28.5% + 16px); transform: translateX(-50%); display: none; pointer-events: none; z-index: 4;
     font-size: 15px; font-weight: 800; color: #1E2A38; background: rgba(255,255,255,0.8); border: 2px solid #E5484D; border-radius: 12px; padding: 1px 8px; white-space: nowrap; }
   #grenBtn.down { filter: brightness(0.85); }
@@ -173,6 +173,8 @@
   #perfBox { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); display: none; pointer-events: none; z-index: 9;
     font: 600 11px ui-monospace, Menlo, monospace; color: #1E2A38; background: rgba(255,255,255,0.75); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
   #hudClose { margin-top: 8px; width: 100%; height: 32px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff; font-weight: 600; }
+  #modeDesc.warn { color: #C0392B; font-weight: 700; }
+  #startBtn.blocked, #hostBtn.blocked { opacity: 0.45; animation: none; }
   #mapRow { position: relative; margin: 8px 0 2px; cursor: pointer; }
   #arenaMap { display: block; width: 100%; height: 132px; border-radius: 12px; background: #1b2633; }
   #mapRow .hint { position: absolute; right: 8px; bottom: 6px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(30,42,56,0.75); padding: 3px 8px; border-radius: 10px; pointer-events: none; }
@@ -184,7 +186,16 @@
     padding: max(12px, env(safe-area-inset-top)) 0 24px; box-sizing: border-box; }
   #panel { margin: auto 0; }
   #panel { background: #fff; border-radius: 16px; padding: 18px 20px; width: min(320px, 86vw);
-    box-shadow: 0 4px 18px rgba(30,42,56,0.15); }
+    box-shadow: 0 4px 18px rgba(30,42,56,0.15); position: relative; }
+  #optBtn { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 17px; border: 0; background: #EEF1F4;
+    font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #optBox { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(20,28,38,0.45); }
+  #optBox .card { background: #fff; border-radius: 16px; padding: 18px 20px 14px; width: min(300px, 84vw); box-shadow: 0 6px 24px rgba(0,0,0,0.25); }
+  #optBox h2 { font-size: 18px; margin: 0 0 12px; }
+  #optBox label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+  #optBox label span { float: right; color: #5a6675; font-weight: 400; }
+  #optBox input[type=range] { width: 100%; accent-color: #2BB3A8; }
+  #optBox button { margin-top: 16px; width: 100%; padding: 10px; border: 0; border-radius: 12px; background: #2BB3A8; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; }
   #panel h1 { font-size: 22px; margin: 0 0 2px; }
   #panel .sub { font-size: 13px; color: #5a6675; margin: 0 0 14px; }
   .row { display: flex; align-items: center; justify-content: space-between; margin: 10px 0; font-size: 15px; }
@@ -275,6 +286,7 @@
 <div id="hud"><div id="hudText"></div>
   <div class="sens"><span>Turn speed</span><input id="sens_turn" type="range" min="0.3" max="3" step="0.1"><span id="sensv_turn"></span></div>
   <div class="sens"><span>Look up/down</span><input id="sens_pitch" type="range" min="0.3" max="3" step="0.1"><span id="sensv_pitch"></span></div>
+  <div class="sens"><span>Music</span><input id="musTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <div class="sens"><span>Sound</span><input id="sndTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <div class="sens"><span>Auto fire (touch)</span><input id="autoTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <div class="sens"><span>Show speed</span><input id="perfTog" type="checkbox" style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
@@ -321,8 +333,15 @@
 <div id="peekLayer"><div class="back">Drag to turn · tap to go back</div></div>
 <div id="lockMark"></div>
 <div id="lockHint"></div>
+<div id="optBox"><div class="card">
+  <h2>Options</h2>
+  <label>Effects <span id="fxVal">100%</span></label><input id="fxVol" type="range" min="0" max="100" step="5" value="100">
+  <label>Music <span id="musVal">100%</span></label><input id="musVol" type="range" min="0" max="100" step="5" value="100">
+  <button id="optDone">Done</button>
+</div></div>
 <div id="menu">
   <div id="panel">
+    <button id="optBtn" title="Options">⚙️</button>
     <h1>Bot Gliders</h1>
     <div id="buildTag"></div>
     <p class="sub" id="modeDesc">Elimination: shoot others until their health runs out. Last one standing wins.</p>
@@ -430,7 +449,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-12 12:55';
+const BUILD = '2026-12-14 09:10';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -2623,6 +2642,70 @@ addEventListener('keydown', () => initAudio(), true);
 function initAudio() {
   try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { audioCtx = null; }
 }
+// ---------- Music: a light, upbeat techno loop made on the fly (no files) ----------
+// 124 BPM, four-on-the-floor kick, off-beat hats, claps, a bouncy bass and a bright arpeggio over Am - F - C - G.
+// It builds in sections: drums + bass, then the arp joins, then a short break, and around again.
+const music = { on: true, playing: false, bus: null, next: 0, step: 0, timer: null, noise: null };
+try { music.on = localStorage.getItem('botgliders-music') !== 'off'; } catch (e) {}
+const MUS_BPM = 124, MUS_STEP = 60 / MUS_BPM / 4;   // 16th notes
+const MUS_CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am F C G (MIDI)
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function musNoise() {
+  if (music.noise) return music.noise;
+  const b = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.5, audioCtx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return (music.noise = b);
+}
+function musTone(type, freq, t, len, vol, cutoff, glideTo) {
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + len);
+  let node = o;
+  if (cutoff) { const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(cutoff, t); f.frequency.exponentialRampToValueAtTime(Math.max(120, cutoff * 0.3), t + len); f.Q.value = 6; o.connect(f); node = f; }
+  node.connect(g); g.connect(music.bus);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.start(t); o.stop(t + len + 0.02);
+}
+function musHit(t, len, vol, hp, bp) {   // noise: hats and claps
+  const src = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+  src.buffer = musNoise(); f.type = bp ? 'bandpass' : 'highpass'; f.frequency.value = hp; if (bp) f.Q.value = 1.2;
+  src.connect(f); f.connect(g); g.connect(music.bus);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.start(t, Math.random() * 0.3); src.stop(t + len + 0.02);
+}
+function musStep(st, t) {
+  const bar = Math.floor(st / 16), s16 = st % 16, part = Math.floor(bar / 8) % 4;   // 8-bar sections: 0 groove, 1 + arp, 2 break, 3 full
+  const ch = MUS_CHORDS[Math.floor(bar / 2) % 4], brk = part === 2, last = bar % 8 === 7;
+  if (!brk && s16 % 4 === 0) musTone('sine', 150, t, 0.28, 0.9, 0, 45);                       // kick
+  if (s16 % 4 === 2) musHit(t, 0.05, brk ? 0.12 : 0.22, 8000);                                // open-ish hat on the off-beat
+  if (!brk && s16 % 2 === 1) musHit(t, 0.02, 0.07, 10000);                                    // little 16th ticks
+  if (!brk && (s16 === 4 || s16 === 12)) musHit(t, 0.12, 0.3, 1500, true);                     // clap
+  if (last && s16 >= 12 && !brk) musHit(t, 0.06, 0.12 + (s16 - 12) * 0.05, 3000, true);       // fill into the next bar
+  const bassPat = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1];                             // bouncy off-beat bass
+  if (bassPat[s16] && !brk) musTone('sawtooth', mtof(ch[0] - 24 + (s16 === 14 ? 12 : 0)), t, MUS_STEP * 0.9, 0.32, 900);
+  if (part >= 1) {   // arpeggio (sections 1-3; softer in the break)
+    const arp = [0, 1, 2, 1, 2, 0, 1, 2], n = ch[arp[s16 % 8]] + 12 + (s16 >= 8 && part === 3 ? 12 : 0);
+    musTone('square', mtof(n), t, MUS_STEP * 0.8, brk ? 0.09 : 0.07, 3200);
+  }
+  if (s16 === 0 && bar % 2 === 0) for (const n of ch) musTone('triangle', mtof(n), t, MUS_STEP * 30, brk ? 0.08 : 0.045);   // soft pad
+}
+function musicTick() {   // schedule a little ahead so it never stutters
+  if (!audioCtx || !music.playing) return;
+  while (music.next < audioCtx.currentTime + 0.2) { musStep(music.step++, music.next); music.next += MUS_STEP; }
+}
+function musicStart() {
+  if (!audioCtx || music.playing || !music.on) return;
+  if (!music.bus) { music.bus = audioCtx.createGain(); music.bus.connect(audioCtx.destination); }
+  music.bus.gain.cancelScheduledValues(audioCtx.currentTime);
+  music.bus.gain.setValueAtTime(0.0001, audioCtx.currentTime); music.bus.gain.exponentialRampToValueAtTime(Math.max(0.0001, MUSIC_LEVEL * vol.mus), audioCtx.currentTime + 1.5);   // quiet, under the game sounds
+  music.playing = true; music.step = 0; music.next = audioCtx.currentTime + 0.1;
+  music.timer = setInterval(musicTick, 50);
+}
+function musicStop() {
+  if (!music.playing) return;
+  music.playing = false; clearInterval(music.timer);
+  if (music.bus) { const t = audioCtx.currentTime; music.bus.gain.cancelScheduledValues(t); music.bus.gain.setValueAtTime(music.bus.gain.value, t); music.bus.gain.linearRampToValueAtTime(0.0001, t + 0.6); }
+}
 function playFanfare() {
   if (!audioCtx) return;
   try {
@@ -2636,7 +2719,7 @@ function playFanfare() {
         g.gain.linearRampToValueAtTime(gain, t0 + at + 0.03);
         g.gain.setValueAtTime(gain, t0 + at + len * 0.7);
         g.gain.linearRampToValueAtTime(0, t0 + at + len);
-        o.connect(g); g.connect(audioCtx.destination);
+        o.connect(g); g.connect(sfxReady() ? sfxOut : audioCtx.destination);
         o.start(t0 + at); o.stop(t0 + at + len + 0.05);
       }
     }
@@ -2645,13 +2728,21 @@ function playFanfare() {
 let fanfareDone = false;
 
 // ================= Sound effects (all made on the fly with Web Audio, no files) =================
+// Volumes from the Options dialog (0..1), remembered on this device
+const vol = { fx: 1, mus: 1 };
+try { Object.assign(vol, JSON.parse(localStorage.getItem('botgliders-vol') || '{}')); } catch (e) {}
+const MUSIC_LEVEL = 0.16;
+function applyVolumes() {
+  if (sfxOut) sfxOut.gain.value = 0.8 * vol.fx;
+  if (music.bus && music.playing && audioCtx) { const t = audioCtx.currentTime; music.bus.gain.cancelScheduledValues(t); music.bus.gain.setTargetAtTime(Math.max(0.0001, MUSIC_LEVEL * vol.mus), t, 0.05); }
+}
 let sfxOn = true;
 try { sfxOn = localStorage.getItem('botgliders-sound') !== 'off'; } catch (e) {}
 let sfxOut = null, noiseBuf = null;
 function sfxReady() {
   if (!audioCtx || !sfxOn) return false;
   if (!sfxOut) {
-    sfxOut = audioCtx.createGain(); sfxOut.gain.value = 0.8; sfxOut.connect(audioCtx.destination);
+    sfxOut = audioCtx.createGain(); sfxOut.gain.value = 0.8 * vol.fx; sfxOut.connect(audioCtx.destination);
     noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -4189,15 +4280,15 @@ addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); if (!e.repeat) pressJump(); flashBtn('jumpBtn', true); }
-  if ((k === 'g' || k === 'q') && !e.repeat) { secondAction(); flashBtn('grenBtn', true); }
-  if (k === 'f') { fireKey = true; flashBtn('fireBtn', true); }
+  if ((k === 'g' || k === 'q' || k === 'o') && !e.repeat) { secondAction(); flashBtn('grenBtn', true); }   // O: right-hand grenade
+  if (k === 'f' || k === 'h') { fireKey = true; flashBtn('fireBtn', true); }   // H: right-hand fire
   keys.add(k);
 });
 addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { releaseJump(); flashBtn('jumpBtn', false); }
-  if (k === 'g' || k === 'q') flashBtn('grenBtn', false);
-  if (k === 'f') { fireKey = false; flashBtn('fireBtn', false); }
+  if (k === 'g' || k === 'q' || k === 'o') flashBtn('grenBtn', false);
+  if (k === 'f' || k === 'h') { fireKey = false; flashBtn('fireBtn', false); }
   keys.delete(k);
 });
 addEventListener('blur', () => {
@@ -4366,7 +4457,7 @@ function setTouchMode(on) {
     ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone)<br><b>Double-tap</b> the right side: fire your 🚀 missile if you have one, otherwise throw a 💣 grenade, where you aim &nbsp; <b>JUMP</b> hold to glide'
     : on
     ? '<b>Left thumb</b>: joystick (up/down = forward/back, left/right = sidestep)<br><b>Right thumb</b>: drag anywhere on the right half to turn and look up/down<br><b>FIRE</b> hold to shoot &nbsp; <b>💣</b> tap to throw a grenade where you look (becomes <b>🚀</b> when you have a missile) &nbsp; <b>JUMP</b> hold to glide'
-    : '<b>Click</b> the game to aim with the mouse (Esc gives the mouse back)<br><b>W/S</b> forward/back &nbsp; <b>A/D</b> sidestep &nbsp; <b>Mouse</b> turn and look &nbsp; <b>Hold left button</b> (or F) shoot<br><b>Right-click</b> (or G) grenade where you look, or fire your missile &nbsp; <b>Space</b> jump, hold to glide';
+    : '<b>Click</b> the game to aim with the mouse (Esc gives the mouse back)<br><b>W/S</b> forward/back &nbsp; <b>A/D</b> sidestep &nbsp; <b>Mouse</b> turn and look &nbsp; <b>Hold left button</b> (or F) shoot<br><b>Right-click</b> (or G) grenade where you look, or fire your missile &nbsp; <b>Space</b> jump, hold to glide<br><b>Left-handed?</b> I J K L move, H shoot, O grenade (same as W A S D, F, G)';
   refreshHud();
 }
 function syncSensUi() {
@@ -4395,6 +4486,26 @@ function refreshHud() {
   if (!playing) $('lockMark').style.display = 'none';
   syncSensUi();
 }
+const opt = { open: false };
+function showOpts(on) {
+  opt.open = on;
+  $('optBox').style.display = on ? 'flex' : 'none';
+  if (on) { initAudio(); $('fxVol').value = Math.round(vol.fx * 100); $('musVol').value = Math.round(vol.mus * 100); optLabels(); }
+}
+function optLabels() { $('fxVal').textContent = $('fxVol').value + '%'; $('musVal').textContent = $('musVol').value + '%'; }
+function saveVol() { try { localStorage.setItem('botgliders-vol', JSON.stringify(vol)); } catch (e) {} }
+$('optBtn').addEventListener('click', () => showOpts(true));
+$('optDone').addEventListener('click', () => showOpts(false));
+$('optBox').addEventListener('click', (e) => { if (e.target.id === 'optBox') showOpts(false); });   // tap outside: close
+let fxPing = 0;
+$('fxVol').addEventListener('input', (e) => {
+  vol.fx = e.target.value / 100; optLabels(); applyVolumes(); saveVol();
+  if (performance.now() - fxPing > 180) { fxPing = performance.now(); if (sfxReady()) sfx.bolt(1); }   // a sample, so you hear the level
+});
+$('musVol').addEventListener('input', (e) => { vol.mus = e.target.value / 100; optLabels(); applyVolumes(); saveVol(); });
+$('musTog').checked = music.on;
+$('musTog').addEventListener('change', (e) => { music.on = e.target.checked; try { localStorage.setItem('botgliders-music', music.on ? 'on' : 'off'); } catch (err) {} if (!music.on) musicStop(); });
+$('musTog').addEventListener('pointerdown', (e) => e.stopPropagation());
 $('sndTog').checked = sfxOn;
 $('sndTog').addEventListener('change', (e) => { sfxOn = e.target.checked; try { localStorage.setItem('botgliders-sound', sfxOn ? 'on' : 'off'); } catch (err) {} });
 $('sndTog').addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -4443,10 +4554,11 @@ $('leaveBtn').addEventListener('click', () => location.reload());
 let lastHint = null;
 function readInput() {
   let x = 0, z = 0, turn = 0;
-  if (keys.has('w') || keys.has('arrowup')) z += 1;
-  if (keys.has('s') || keys.has('arrowdown')) z -= 1;
-  if (keys.has('d')) x += 1;
-  if (keys.has('a')) x -= 1;
+  // W A S D, or the same on the right side for left-handers: I J K L
+  if (keys.has('w') || keys.has('i') || keys.has('arrowup')) z += 1;
+  if (keys.has('s') || keys.has('k') || keys.has('arrowdown')) z -= 1;
+  if (keys.has('d') || keys.has('l')) x += 1;
+  if (keys.has('a') || keys.has('j')) x -= 1;
   if (keys.has('arrowright')) turn += 1;
   if (keys.has('arrowleft')) turn -= 1;
   const playing = state !== 'menu';
@@ -4673,15 +4785,19 @@ function previewArena() {
 // all 4 flags; place them in the Arena builder under Placement). Lives / kills rows follow the game type.
 function refreshModeUi() {
   const data = currentArenaData(), sel = $('modeSel');
-  for (const o of sel.options) {
+  const names = { elim: 'Elimination', ffa: 'Free for all', knockoff: 'Knock-off', koth: 'King of the hill', ctf: 'Capture the flag' };
+  for (const o of sel.options) {   // all still pickable; the ones this arena can't do say why
     const ok = modeAvailable(o.value, data);
-    o.disabled = !ok;
-    const base = { elim: 'Elimination', ffa: 'Free for all', knockoff: 'Knock-off', koth: 'King of the hill', ctf: 'Capture the flag' }[o.value];
-    o.textContent = ok ? base : `${base} (${o.value === 'koth' ? 'no hills' : 'no flags'} in arena)`;
+    o.disabled = false;
+    o.textContent = ok ? names[o.value] : `${names[o.value]} (${o.value === 'koth' ? 'no hills' : 'no flags'} in arena)`;
   }
-  if (!modeAvailable(settings.mode, data)) settings.mode = 'elim';
   sel.value = settings.mode;
-  $('modeDesc').textContent = MODE_DESC[settings.mode] || '';
+  // this arena can't run the chosen game: say so, and don't start until one of them is changed
+  const bad = !modeAvailable(settings.mode, data);
+  const desc = $('modeDesc');
+  desc.textContent = bad ? `⚠️ ${(data && data.name) || 'This arena'} doesn't support ${names[settings.mode]}. Pick a new game type or arena.` : MODE_DESC[settings.mode] || '';
+  desc.classList.toggle('warn', bad);
+  $('startBtn').classList.toggle('blocked', bad); $('hostBtn').classList.toggle('blocked', bad);
   $('livesRow').style.display = settings.mode === 'elim' || settings.mode === 'knockoff' ? '' : 'none';
   $('killsRow').style.display = settings.mode === 'ffa' ? '' : 'none';
   $('capsRow').style.display = settings.mode === 'ctf' ? '' : 'none';
@@ -4987,6 +5103,7 @@ function dirUpdate() {
 setInterval(() => { if (role === 'host') { dirUpdate(); sendRoster(); } }, 2000);   // also picks up game type / arena changes
 
 $('hostBtn').addEventListener('click', () => {
+  if (modeBlocked()) return;
   if (!haveName() || !peerAvailable() || peer) return;
   stopBrowse();
   role = 'host'; mySlot = 0;
@@ -5048,9 +5165,14 @@ $('hostBtn').addEventListener('click', () => {
     });
   });
 });
+function modeBlocked() {   // the chosen game type doesn't work in the chosen arena
+  if (modeAvailable(settings.mode, currentArenaData())) return false;
+  refreshModeUi(); flash($('modeDesc').textContent.replace('⚠️ ', ''));
+  return true;
+}
 $('startBtn').addEventListener('click', () => {
   initAudio();
-  if (role === 'client') return;
+  if (role === 'client' || modeBlocked()) return;
   if (role !== 'host') { $('soloBtn').click(); return; }   // not hosting: play right away vs bots
   startMatch([0, ...conns.map((c) => c.slot)]);
   hideMenu();
@@ -6670,6 +6792,8 @@ function frame(now) {
   last = now;
   const tStart = performance.now();
   if (!B.on) perfTick(now, dt);
+  { const want = music.on && audioCtx && !B.on && (state === 'ready' || state === 'play' || state === 'over' || opt.open) && !document.hidden;   // (Options open: play it so you can set the level)
+    if (want && !music.playing) musicStart(); else if (!want && music.playing) musicStop(); }
   if (B.on) { bRender(dt); requestAnimationFrame(frame); return; }   // Arena builder screen
   if (photo.on) {   // photo mode: the picture is frozen; an online host keeps the match running for everyone else
     if (state === 'menu' || B.on) exitPhoto();
