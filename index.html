@@ -450,7 +450,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-14 09:50';
+const BUILD = '2026-12-15 08:00';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -731,7 +731,8 @@ function terrainTop(data) {
   return m * LEVEL_M;
 }
 
-// ================= Angled shapes =================
+// ================= Polygon helpers (angled corners) =================
+// (The old diagonal "shapes" are gone; the helpers below are used for the 45-degree corner cuts.)
 // In the builder, a selection that isn't a rectangle (a stair-step diamond, hexagon...) that you raise, lower,
 // ramp or make a hole becomes a "shape": its outline is the convex hull through the outer corners of its
 // squares, so it gets straight slanted sides. Inside that outline the shape's surface wins (it also takes the
@@ -848,33 +849,51 @@ function shapeInfo(data, cells) {
   return { cells, hull, surf, minX, maxX, minZ, maxZ };
 }
 // Split every square into pieces: the parts inside shapes take the shape's surface. Returns pieces per square.
-function buildRegions(data, skip = null) {
-  const shapes = (data.shapes || []).map((c, n) => (skip && skip.has(n) ? null : shapeInfo(data, c))).filter(Boolean);
-  const cells = [];
-  for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
-    const k = cellIdx(i, j), x0 = -GRID_HALF + i * GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL;
-    let pieces = [{ poly: cellPoly(i, j), surf: cellSurf(data, i, j), cell: k, shape: -1 }];
-    shapes.forEach((sh, n) => {
-      if (sh.maxX <= x0 || sh.minX >= x0 + GRID_CELL || sh.maxZ <= z0 || sh.minZ >= z0 + GRID_CELL) return;
-      const next = [];
-      for (const pc of pieces) {
-        let inside = pc.poly;
-        for (let e = 0; e < sh.hull.length && inside.length >= 3; e++) inside = clipPoly(inside, edgeF(sh.hull[e], sh.hull[(e + 1) % sh.hull.length]));
-        if (inside.length >= 3 && polyArea(inside) > 1e-4) next.push({ poly: inside, surf: sh.surf, cell: k, shape: n });
-        // what's left outside the shape: one convex piece per shape side
-        let rest = pc.poly;
-        for (let e = 0; e < sh.hull.length && rest.length >= 3; e++) {
-          const a = sh.hull[e], b = sh.hull[(e + 1) % sh.hull.length], f = edgeF(a, b);
-          const out = clipPoly(rest, (x, z) => -f(x, z));
-          if (out.length >= 3 && polyArea(out) > 1e-4) next.push({ poly: out, surf: pc.surf, cell: k, shape: pc.shape });
-          rest = clipPoly(rest, f);
-        }
-      }
-      pieces = next;
-    });
-    cells.push(pieces);
+// Angled corners (for bank shots): wherever three squares around a grid corner are at one height and the
+// fourth is higher or lower, that fourth square gets its corner cut off at 45 degrees (1 m along each side)
+// and the cut-off triangle takes the other three's height. So raised blocks lose their pointy outside
+// corners, and inside corners (two walls meeting at 90 degrees) get a slanted face. Holes, ramps and wood
+// squares are left square.
+const CORNER_CUT = 1;
+function buildRegions(data) {
+  const N = GRID_N, lvl = (i, j) => {   // plain flat square's level, or null (hole, ramp, wood, off the grid)
+    if (i < 0 || j < 0 || i >= N || j >= N) return null;
+    const k = j * N + i;
+    if (data.h[k] === HOLE || data.ramps[k] || (data.wood && data.wood[k])) return null;
+    return data.h[k];
+  };
+  const cuts = new Map();   // square -> [{ vx, vz, sx, sz, level, from }]
+  for (let vj = 1; vj < N; vj++) for (let vi = 1; vi < N; vi++) {   // grid corner between squares (vi-1..vi, vj-1..vj)
+    const q = [[vi - 1, vj - 1], [vi, vj - 1], [vi - 1, vj], [vi, vj]], L = q.map(([i, j]) => lvl(i, j));
+    if (L.some((v) => v === null)) continue;
+    for (let o = 0; o < 4; o++) {
+      const others = L.filter((_, t) => t !== o);
+      if (others[0] !== others[1] || others[1] !== others[2] || L[o] === others[0]) continue;
+      const [i, j] = q[o], k = j * N + i;
+      const vx = -GRID_HALF + vi * GRID_CELL, vz = -GRID_HALF + vj * GRID_CELL;
+      const sx = i === vi ? 1 : -1, sz = j === vj ? 1 : -1;   // which way the square lies from the corner
+      const from = q[[1, 0, 3, 2][o]];   // a neighbour along an edge (for its colour)
+      if (!cuts.has(k)) cuts.set(k, []);
+      cuts.get(k).push({ vx, vz, sx, sz, level: others[0], from: from[1] * N + from[0] });
+      break;
+    }
   }
-  return { cells, shapes };
+  const cells = [], slants = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i;
+    let main = cellPoly(i, j);
+    const pieces = [];
+    for (const c of cuts.get(k) || []) {
+      const f = (x, z) => (x - c.vx) * c.sx + (z - c.vz) * c.sz - CORNER_CUT;   // >= 0: away from the corner
+      const tri = clipPoly(cellPoly(i, j), (x, z) => -f(x, z));
+      main = clipPoly(main, f);
+      if (tri.length >= 3 && polyArea(tri) > 1e-4) pieces.push({ poly: tri, surf: { y0: c.level * LEVEL_M, gx: 0, gz: 0 }, cell: k, shape: -1, colorCell: c.from });
+      slants.push([[c.vx + c.sx * CORNER_CUT, c.vz], [c.vx, c.vz + c.sz * CORNER_CUT]]);
+    }
+    if (main.length >= 3 && polyArea(main) > 1e-4) pieces.unshift({ poly: main, surf: cellSurf(data, i, j), cell: k, shape: -1 });
+    cells.push(pieces.length ? pieces : [{ poly: cellPoly(i, j), surf: cellSurf(data, i, j), cell: k, shape: -1 }]);
+  }
+  return { cells, shapes: [], slants, cut: cuts.size };
 }
 function regionAt(R, x, z) {
   const [i, j] = cellOf(x, z);
@@ -884,16 +903,12 @@ function regionAt(R, x, z) {
   return list[0] || null;
 }
 // how close (x, z) is to a slanted shape side (bots keep off those cut squares)
-function nearShapeSide(R, x, z, r) {
-  for (const sh of R.shapes) {
-    if (x < sh.minX - r || x > sh.maxX + r || z < sh.minZ - r || z > sh.maxZ + r) continue;
-    for (let e = 0; e < sh.hull.length; e++) {
-      const a = sh.hull[e], b = sh.hull[(e + 1) % sh.hull.length];
-      if (Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6) continue;   // straight (grid) sides are fine
-      const ex = b[0] - a[0], ez = b[1] - a[1], L2 = ex * ex + ez * ez;
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / L2));
-      if (Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) < r) return true;
-    }
+function nearShapeSide(R, x, z, r) {   // close to an angled corner face? (bots keep a little off them)
+  for (const [a, b] of R.slants) {
+    if (x < Math.min(a[0], b[0]) - r || x > Math.max(a[0], b[0]) + r || z < Math.min(a[1], b[1]) - r || z > Math.max(a[1], b[1]) + r) continue;
+    const ex = b[0] - a[0], ez = b[1] - a[1], L2 = ex * ex + ez * ez;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / L2));
+    if (Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) < r) return true;
   }
   return false;
 }
@@ -917,7 +932,7 @@ function regionGeometry(data, baseColor, R) {
   for (const list of R.cells) for (const pc of list) {
     if (pc.surf.hole) continue;
     const sf = pc.surf, k = pc.cell, i = k % GRID_N, j = Math.floor(k / GRID_N);
-    const ownerCell = pc.shape >= 0 ? R.shapes[pc.shape].cells[0] : k;
+    const ownerCell = pc.colorCell ?? k;   // a cut-off corner is coloured like the squares it matches
     const custom = data.colors && data.colors[ownerCell];
     const ys = pc.poly.map(([x, z]) => surfY(sf, x, z));
     const top = custom ? new THREE.Color(custom) : levelColor(baseColor, Math.max(...ys) / LEVEL_M);
@@ -1002,7 +1017,7 @@ function slopeAt(x, z) {
   return [h, gx, gz];
 }
 function terrainGeometry(data, baseColor, skip = null) {
-  if ((data.shapes || []).length) return regionGeometry(data, baseColor, buildRegions(data, skip));
+  { const R = buildRegions(data); if (R.cut) return regionGeometry(data, baseColor, R); }   // angled corners
   const pos = [], nor = [], col = [];
   const tmpC = new THREE.Color();
   const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
@@ -1152,7 +1167,11 @@ function surfaceY(x, z) {   // floor height under a point (custom arenas), 0 oth
   if (!arena.custom) return 0;
   const [i, j] = cellOf(x, z);
   if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return 0;
-  if (arena.regions) { const pc = regionAt(arena.regions, x, z); return pc && !pc.surf.hole ? surfY(pc.surf, x, z) : 0; }
+  if (arena.regions) {
+    const pc = regionAt(arena.regions, x, z);
+    if (pc && !pc.surf.hole) return surfY(pc.surf, x, z);
+    if (arena.data.h[cellIdx(i, j)] === HOLE) return 0;   // (a wooden square isn't in the pieces: fall through to its height)
+  }
   const lv = cornerLevels(arena.data, i, j);
   return Math.max(...lv) * LEVEL_M;
 }
@@ -1194,12 +1213,7 @@ function sanitizeArena(d) {   // never trust stored / received arena data blindl
   const okCell = (v) => Number.isInteger(v) && v >= 0 && v < GRID_N * GRID_N && out.h[v] !== HOLE;
   if (Array.isArray(d.hills)) for (const v of d.hills) if (okCell(+v) && !out.hills.includes(+v) && out.hills.length < 12) out.hills.push(+v);
   out.night = d.night !== false;   // night unless the arena says day
-  out.shapes = [];   // angled shapes: lists of squares (each made into one slanted-sided block)
-  if (Array.isArray(d.shapes)) for (const sh of d.shapes) {
-    if (!Array.isArray(sh)) continue;
-    const cells = [...new Set(sh.map(Number).filter((v) => Number.isInteger(v) && v >= 0 && v < GRID_N * GRID_N))];
-    if (cells.length >= 3 && out.shapes.length < 60) out.shapes.push(cells);
-  }
+  out.shapes = [];   // (old diagonal shapes are no longer used: angled corners took their place)
   for (const k of Object.keys(d.wood || {})) {   // wooden squares (break after enough hits)
     const idx = +k;
     if (Number.isInteger(idx) && idx >= 0 && idx < GRID_N * GRID_N && out.h[idx] !== HOLE && !out.ramps[idx]) out.wood[idx] = 1;
@@ -1327,7 +1341,8 @@ function buildArena(mode, data = null) {
   for (const o of arena.objs) scene.remove(o);
   for (const sd of arena.solids) { const k = solids.indexOf(sd); if (k >= 0) solids.splice(k, 1); }
   arena.objs = []; arena.solids = [];
-  arena.regions = data && (data.shapes || []).length ? buildRegions(data) : null;   // angled shapes split squares into pieces
+  arena.regions = null;
+  if (data) { const R = buildRegions(withoutWood(data, woodCells(data))); if (R.cut) arena.regions = R; }   // angled corners split squares into pieces
   arena.mode = mode;
   setNight(nightPick ?? (data ? data.night !== false : true), data);   // the arena's own setting (night by default), unless picked in the menu
   arena.custom = !!data; arena.fence = null;
@@ -1991,9 +2006,14 @@ function makePlayer(slot, isBot) {
 function placeAtSpawn(pl, byChute = false, high = false) {
   pl.life = (pl.life || 0) + 1;   // lets the host ignore stale positions from before a respawn
   const [x, z] = arena.spawns[pl.slot];
-  pl.pos.set(x, surfaceY(x, z) + (high ? DROP_Y : byChute ? CHUTE_Y : 4), z);   // drop in from above; respawns parachute down
-  pl.takeoffY = surfaceY(x, z);   // the drop-in isn't a platform jump, so no auto glide
-  pl.chute = byChute;
+  // spawn square blown away (wood)? come back where its top was, hovering with wings, and fly to solid ground
+  const gone = arena.custom && !Number.isFinite(floorBelow(x, z, 1e6));
+  let gy = surfaceY(x, z);
+  if (gone) { const [ci, cj] = cellOf(x, z), k = cellIdx(ci, cj), src = arena.src; gy = src && src.h[k] !== HOLE ? src.h[k] * LEVEL_M : 0; }
+  pl.pos.set(x, gy + (high ? DROP_Y : gone ? 1 : byChute ? CHUTE_Y : 4), z);   // drop in from above; respawns parachute down
+  pl.takeoffY = gy;   // the drop-in isn't a platform jump, so no auto glide
+  pl.chute = byChute && !gone; pl.glideOff = false;
+  if (gone) { pl.flyLeft = Math.max(pl.flyLeft || 0, FLY_TIME + 3); pl.hoverUntil = matchTime + 3; }   // 3 s to hover + a full set of wings
   pl.dropIn = high;   // round start: hang up high, then parachute down with no controls until you land
   pl.prev.copy(pl.pos);
   pl.vel.set(0, 0, 0);
@@ -3021,7 +3041,7 @@ function stepPlayer(pl, dt) {
   // Let go of the stick (lift your finger / release the mouse) mid-glide: wings away, drop now, until you land
   const steering = Math.abs(inp.x) > 0.05 || Math.abs(inp.z) > 0.05;
   if (wasGrounded) pl.glideOff = false;
-  else if (pl.gliding && !inp.jump && !steering) pl.glideOff = true;
+  else if (pl.gliding && !inp.jump && !steering && !(matchTime < (pl.hoverUntil || 0))) pl.glideOff = true;   // (not while hovering after a respawn)
   let autoGlide = false;
   if (!wasGrounded && steering && !pl.glideOff && v.y < -1 && pl.stun <= 0 && !pl.chute) {
     const fl = floorBelow(p.x, p.z, p.y);
@@ -3034,7 +3054,8 @@ function stepPlayer(pl, dt) {
   // you left from (or the top of your jump / ramp launch); the fly time runs down only while you're flying.
   // Over solid ground there's no flying: normal jumping and gliding. Let go of the stick and you drop.
   const overVoid = !wasGrounded && !Number.isFinite(floorBelow(p.x, p.z, p.y + 0.05));
-  pl.flying = pl.flyLeft > 0 && overVoid && !pl.chute && pl.stun <= 0 && !pl.glideOff && (steering || inp.jump);
+  // just respawned over a blown-away spawn: hover there for a moment so you can fly off it
+  pl.flying = pl.flyLeft > 0 && overVoid && !pl.chute && pl.stun <= 0 && !pl.glideOff && (steering || inp.jump || matchTime < (pl.hoverUntil || 0));
   if (pl.flying) {
     if (v.y > 0) v.y -= GRAVITY * dt;   // still rising from a jump: let it top out
     else v.y += (0 - v.y) * Math.min(1, dt * 8);   // then hold that height
@@ -3125,7 +3146,7 @@ const navOk = (k) => k >= 0 && nav.h[k] === nav.h[k];   // walkable (not NaN)
 function navSample(k) {
   const x = navCx(k), z = navCz(k);
   if (!insideArena(x, z, 0.6)) return NaN;
-  if (arena.regions && nearShapeSide(arena.regions, x, z, 0.75)) return NaN;   // squares cut by a slanted side: bots go around
+  if (arena.regions && nearShapeSide(arena.regions, x, z, 0.45)) return NaN;   // right against an angled corner face: bots go round
   const f = floorBelow(x, z, 200);
   return Number.isFinite(f) && f > arena.fallY + 2 ? f : NaN;
 }
@@ -6047,20 +6068,10 @@ function bRebuild(quiet = false) {
   bScene.add(bGroup);
   bRebuildSel(quiet);
 }
-function bShapeSkip() {
-  const out = new Set();
-  (B.data.shapes || []).forEach((sh, n) => { if (sh.some((k) => B.sel.has(k))) out.add(n); });
-  return out;
-}
+function bShapeSkip() { return new Set(); }   // (diagonal shapes are gone)
 // After raising / lowering / ramping / holing the selection: shapes touched by it go back to squares, and a
 // non-rectangular selection becomes a new shape
-function bUpdateShapes() {
-  const d = B.data;
-  d.shapes = (d.shapes || []).filter((sh) => !sh.some((k) => B.sel.has(k)));
-  const cells = [...B.sel].sort((a, b) => a - b);
-  if (shapeQualifies(cells)) { d.shapes.push(cells); return true; }
-  return false;
-}
+function bUpdateShapes() { B.data.shapes = []; return false; }   // (diagonal shapes are gone)
 function bRebuildSel(quiet = false) {
   if (B.data && [...bShapeSkip()].join(',') !== B.skipKey) { bRebuild(quiet); return; }   // a shape came in or out of the selection
   if (bSelMesh) { bScene.remove(bSelMesh); bSelMesh.geometry.dispose(); }
@@ -6506,7 +6517,6 @@ document.querySelectorAll('#bTools button[data-t]').forEach((btn) => btn.addEven
   }
   const shaped = bUpdateShapes();
   bAfterEdit(shaped);
-  if (shaped) bMsg('Angled shape: it gets its slanted outline when you deselect it.');
 }));
 function bRefreshOpen() {
   $b('bOpen').innerHTML = arenaOptions('<option value="">Open…</option>');
