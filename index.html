@@ -107,6 +107,15 @@
     background: rgba(30,42,56,0.25); border-radius: 3px; overflow: hidden; pointer-events: none; display: none;
     border: 1px solid rgba(255,255,255,0.55); opacity: 0.6; }
   #hpBar { height: 100%; width: 100%; background: #4CC26B; transition: width 0.12s; }
+  /* what you're carrying, just left of your player: grenades stacked up, then a blue wings stripe and a yellow laser stripe */
+  #resWrap { position: fixed; left: 0; top: 0; display: none; pointer-events: none; align-items: flex-end; gap: 3px; transform: translate(-100%, -100%); }
+  #resGren { display: flex; flex-direction: column-reverse; gap: 1px; }
+  #resGren svg { display: block; filter: drop-shadow(0 0 1px rgba(255,255,255,0.9)); }
+  .resBar { width: 3.3px; opacity: 0.75; border-radius: 2px; background: rgba(30,42,56,0.3); box-shadow: 0 0 0 1px rgba(255,255,255,0.7); display: none; position: relative; overflow: hidden; }
+  .resBar i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px; }
+  #resFly i { background: #3FA9F5; }
+  #resLaser i { background: #FFD23F; }
+  body.photo #resWrap { visibility: hidden !important; }
   #glideWrap { display: none !important; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); width: 140px; height: 8px;
     background: rgba(30,42,56,0.25); border-radius: 4px; overflow: hidden; pointer-events: none; display: none; }
   #glideBar { height: 100%; width: 100%; background: #2BB3A8; }
@@ -144,8 +153,10 @@
   .tbtn.down { background: rgba(43,179,168,0.75); }
   #fireBtn.down { background: rgba(255,138,61,0.8); }
   /* Auto fire (touch): no FIRE / grenade buttons, a small JUMP up high, the lower right is all aiming */
-  body.autofire #fireBtn, body.autofire #grenBtn { display: none !important; }
+  body.autofire #fireBtn { display: none !important; }
   body.autofire #jumpBtn { width: 62px; height: 62px; font-size: 13px; top: auto; bottom: 176px; }   /* just above the top of the joystick's ring (ring top = 106 + 62 = 168 px up) */
+  body.autofire #grenBtn { width: 62px; height: 62px; font-size: 24px; top: auto; bottom: 248px; right: max(6px, env(safe-area-inset-right)); }   /* grenade / missile: right above JUMP */
+  body.autofire #grenStock { display: none !important; }   /* (the grenades beside your player show how many) */
   #wpnTag { position: fixed; left: 50%; top: calc(28.5% + 16px); transform: translateX(-50%); display: none; pointer-events: none; z-index: 4;
     font-size: 15px; font-weight: 800; color: #1E2A38; background: rgba(255,255,255,0.8); border: 2px solid #E5484D; border-radius: 12px; padding: 1px 8px; white-space: nowrap; }
   #grenBtn.down { filter: brightness(0.85); }
@@ -165,6 +176,15 @@
   #lockMark { position: fixed; width: 30px; height: 30px; margin: -15px 0 0 -15px; display: none; pointer-events: none;
     border: 3px solid #FF4D4D; border-radius: 6px; transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(255,255,255,0.8); }
   #reticle.lock::after { background: #FF4D4D; }
+  #lockMark.pre { border-style: dashed; }   /* tap to lock: someone under your aim, not locked on yet */
+  /* tap to lock: what you tapped (a person: diamond; a spot on a wall or floor: ring). Solid red while firing,
+     faded and dashed while you're aimed away (it's remembered for a moment) */
+  #tapMark { position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: none; pointer-events: none; z-index: 2;
+    border: 3px solid #FF4D4D; border-radius: 6px; transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(255,255,255,0.85); }
+  #tapMark.pt { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; transform: none; }
+  #tapMark.pt::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #FF4D4D; }
+  #tapMark.off { border-style: dashed; border-color: rgba(255,255,255,0.9); opacity: 0.7; box-shadow: 0 0 0 1px rgba(30,42,56,0.6); }
+  body.photo #tapMark { visibility: hidden !important; }
   #lockHint { position: fixed; left: 50%; top: 56%; transform: translateX(-50%); display: none; pointer-events: none;
     background: none; color: #fff; font-size: 14px; font-weight: 600; padding: 6px 12px; text-shadow: 0 0 2px #1E2A38, 0 0 4px #1E2A38, 0 1px 6px rgba(30,42,56,0.9); }
   #hud .sens { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
@@ -289,7 +309,8 @@
   <div class="sens"><span>Look up/down</span><input id="sens_pitch" type="range" min="0.3" max="3" step="0.1"><span id="sensv_pitch"></span></div>
   <div class="sens"><span>Music</span><input id="musTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <div class="sens"><span>Sound</span><input id="sndTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
-  <div class="sens"><span>Auto fire (touch)</span><input id="autoTog" type="checkbox" checked style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
+  <div class="sens"><span>Touch firing</span><select id="fireModeSel" style="flex:0 0 auto;font-size:13px;padding:2px 4px;border-radius:6px">
+    <option value="tap">Tap to lock</option><option value="auto">Auto fire</option><option value="buttons">Fire button</option></select><span></span></div>
   <div class="sens"><span>Show speed</span><input id="perfTog" type="checkbox" style="flex:0 0 auto;width:20px;height:20px"><span></span></div>
   <button id="hudClose">Close</button></div>
 <div id="perfBox"></div>
@@ -322,6 +343,7 @@
 </div>
 <div id="grenWrap"><div id="grenBar"></div><span>Grenade</span></div>
 <div id="hpWrap"><div id="hpBar"></div></div>
+<div id="resWrap"><div id="resGren"></div><div class="resBar" id="resFly"><i></i></div><div class="resBar" id="resLaser"><i></i></div></div>
 <div id="glideWrap"><div id="glideBar"></div></div>
 <div id="stickKnob"></div>
 <div id="grenBtn" class="tbtn"><span id="grenIcon">💣</span><small>G / right-click</small><span id="grenStock"></span></div>
@@ -332,7 +354,7 @@
 <div id="wpnTag"></div>
 <div id="oppPtrs"></div>
 <div id="peekLayer"><div class="back">Drag to turn · tap to go back</div></div>
-<div id="lockMark"></div>
+<div id="lockMark"></div><div id="tapMark"></div>
 <div id="lockHint"></div>
 <div id="optBox"><div class="card">
   <h2>Options</h2>
@@ -451,7 +473,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-16 18:20';
+const BUILD = '2026-12-17 14:40';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -1236,7 +1258,7 @@ let staticSolids = [];
 const pickups = [];   // { kind, x, y, z, readyAt (host), up (client), mesh }
 
 // ---------- Wood: squares marked wood in the builder break after enough hits, leaving a hole ----------
-const WOOD_HP = 1, WOOD_BLAST = WOOD_HP;   // shots don't hurt wood; one grenade or missile blast breaks any wood in its reach
+const WOOD_HP = 6, WOOD_BLAST = WOOD_HP;   // 6 shots break a wooden square; one grenade or missile blast breaks any wood in its reach
 const woodTex = (() => {   // planks: warm browns, grain lines, dark seams and nail heads
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -3228,8 +3250,10 @@ function navEdge(a, b) {
 }
 const NAV_NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
 function navHeur(k, g) { return Math.hypot(navCx(k) - navCx(g), navCz(k) - navCz(g)); }
-function navStart(b, sx, sz, gx, gz) {
+const NAV_HOP = 1.5;   // flying holds the height of the jump you take off with: about this much above the ground you left
+function navStart(b, sx, sz, gx, gz, sy = 0) {
   const S = b.nav || (b.nav = { g: new Float32Array(NAV_ALLOC), came: new Int32Array(NAV_ALLOC), seen: new Uint32Array(NAV_ALLOC), closed: new Uint32Array(NAV_ALLOC), air: new Float32Array(NAV_ALLOC), gen: 0, hk: [], hf: [] });
+  S.lift ||= new Float32Array(NAV_ALLOC);   // ground: its height; open air: the height you'd be flying at
   S.fly = navFly;
   S.maxAir = navFlyRange;   // longest stretch of open air this bot can fly across
   const sc = navCell(sx, sz);
@@ -3237,7 +3261,7 @@ function navStart(b, sx, sz, gx, gz) {
   if (s < 0 || g < 0) { S.searching = false; b.path = null; return; }
   S.gen++; S.start = s; S.goal = g; S.hk.length = 0; S.hf.length = 0; S.searching = true;
   S.bestK = s; S.bestH = navHeur(s, g);
-  S.seen[s] = S.gen; S.g[s] = 0; S.came[s] = -1; S.air[s] = 0;
+  S.seen[s] = S.gen; S.g[s] = 0; S.came[s] = -1; S.air[s] = 0; S.lift[s] = navOk(s) ? nav.h[s] : sy;
   navPush(S, s, S.bestH);
 }
 function navPush(S, k, f) {   // binary min-heap on f
@@ -3288,11 +3312,14 @@ function navStep(b, budget) {   // look at up to `budget` squares of this bot's 
       if (di && dj && (navEdge(cur, cj * NAV_N + ni) === null || navEdge(cur, nj * NAV_N + ci) === null)) continue;   // no corner cutting
       const air = navOk(nk) ? 0 : S.air[cur] + len;   // metres of open air in a row
       if (air > S.maxAir) continue;                   // too wide to fly across with the time left
+      // flying can't climb: land only on ground no higher than you'd be flying (take off with a jump)
+      const lift = navOk(nk) ? nav.h[nk] : navOk(cur) ? nav.h[cur] + NAV_HOP : S.lift[cur];
+      if (!navOk(cur) && navOk(nk) && nav.h[nk] > S.lift[cur] - 0.2) continue;
       const ng = S.g[cur] + len + (navOk(nk) ? 0 : 0.6) + (nav.near[nk] ? 1.5 : 0) + (dh > 0.2 ? dh * 0.6 : 0) + (dh < -1.5 ? 1 : 0);
       if (S.seen[nk] !== S.gen || ng < S.g[nk]) {
-        S.seen[nk] = S.gen; S.g[nk] = ng; S.came[nk] = cur; S.air[nk] = air;
+        S.seen[nk] = S.gen; S.g[nk] = ng; S.came[nk] = cur; S.air[nk] = air; S.lift[nk] = lift;
         const h = navHeur(nk, S.goal);
-        if (h < S.bestH) { S.bestH = h; S.bestK = nk; }
+        if (h < S.bestH && navOk(nk)) { S.bestH = h; S.bestK = nk; }   // ("as close as you can get" has to be somewhere to stand, never mid-air)
         navPush(S, nk, ng + h);
       }
     }
@@ -3306,10 +3333,11 @@ function navStep(b, budget) {   // look at up to `budget` squares of this bot's 
 // straight line from (x, z) to square k: on walkable squares, away from edges, no climb too steep
 function navClear(x, z, y, k) {
   const tx = navCx(k), tz = navCz(k), d = Math.hypot(tx - x, tz - z), n = Math.ceil(d / 0.5);
-  let last = y;
+  let last = y, air = 0;
   for (let s = 1; s <= n; s++) {
     const c = navCell(x + (tx - x) * s / n, z + (tz - z) * s / n);
-    if (!navOk(c)) { if (navFly) continue; return false; }   // flying: open air is fine
+    if (!navOk(c)) { air += d / n; if (navFly && air <= navFlyRange) continue; return false; }   // flying: open air is fine, as far as the fly time left reaches
+    air = 0;
     if (nav.near[c] && c !== k && !navFly) return false;
     if (Math.abs(nav.h[c] - last) > 0.7) return false;   // shortcuts stay on smooth ground (no stepping off ledges)
     last = nav.h[c];
@@ -3321,15 +3349,18 @@ function botNavTo(pl, gx, gz) {
   const b = pl.bot, p = pl.pos;
   if (!nav.ready) return null;
   const moved = b.navGX === undefined || Math.hypot(gx - b.navGX, gz - b.navGZ) > 2.5;
-  const canFly = pl.flyLeft > 1.2;
-  if (!(b.nav && b.nav.searching) && (moved || matchTime > (b.navAt || 0) || !b.path || (b.nav && b.nav.fly && !canFly))) {
-    navFly = canFly; navFlyRange = canFly ? pl.flyLeft * RUN_SPEED * 0.8 : 0;
+  const overHole = !pl.grounded && !Number.isFinite(floorBelow(p.x, p.z, p.y + 0.05));
+  const canFly = pl.flyLeft > 1.2 || (overHole && pl.flyLeft > 0);   // (already out over a hole: plan with whatever fly time is left)
+  // already out over a hole on a planned flight: stick to that plan (re-planning in mid-air, with less fly time left, finds nothing and it dithers)
+  const midFlight = overHole && b.path && b.path.length;
+  if (!midFlight && !(b.nav && b.nav.searching) && (moved || matchTime > (b.navAt || 0) || !b.path || (b.nav && b.nav.fly && !canFly))) {
+    navFly = canFly; navFlyRange = canFly ? pl.flyLeft * RUN_SPEED * 0.6 : 0;   // (leave a margin: turns and slowing down eat flight time)
     b.navGX = gx; b.navGZ = gz; b.navAt = matchTime + 1 + Math.random() * 0.3;
-    navStart(b, p.x, p.z, gx, gz);
+    navStart(b, p.x, p.z, gx, gz, p.y);
     navFly = false;
   }
   navStep(b, 160);
-  navFly = !!(b.nav && b.nav.fly);
+  navFly = !!(b.nav && b.nav.fly); navFlyRange = pl.flyLeft * RUN_SPEED * 0.6;
   const path = b.path;
   if (!path || !path.length) return null;
   while (path.length && Math.hypot(navCx(path[0]) - p.x, navCz(path[0]) - p.z) < 0.6) path.shift();
@@ -3498,7 +3529,7 @@ function thinkBot(pl, dt) {
   if (matchTime < (b.revUntil || 0)) { mx = b.rvx; mz = b.rvz; ml = 1; speed = 0.8 * sk.speed; }
   // Holes: never step toward one. Turn a little at a time (the same way round) until the ground ahead is solid,
   // so bots walk along the edge of a hole instead of into it.
-  if (pl.grounded && ml > 0.05 && !(pl.flyLeft > 0.4)) {   // (with fly time left, holes are fine: it flies across)
+  if (pl.grounded && ml > 0.05 && !(pl.flyLeft > 0.4 && onRoute && b.nav && b.nav.fly)) {   // (on a planned flight, holes are fine: it flies across)
     // a hole is never OK; stepping off a ledge is only OK when the planned path says so
     const okAt = (x, z) => { const f = floorBelow(x, z, p.y + 1.5); return Number.isFinite(f) && f > arena.fallY + 2 && (onRoute || f > p.y - 0.7); };
     const safe = (dx, dz) => okAt(p.x + dx * 1.1, p.z + dz * 1.1) && okAt(p.x + dx * 2.2, p.z + dz * 2.2);
@@ -3520,6 +3551,20 @@ function thinkBot(pl, dt) {
     const ux = mx / ml, uz = mz / ml;
     inp.z = (ux * fwd.x + uz * fwd.z) * speed;
     inp.x = (ux * right.x + uz * right.z) * speed;
+    // about to head off an edge to fly across: jump as you go, so you fly at the top of the jump (high enough to land up there)
+    if (pl.grounded && pl.flyLeft > 0.4 && !Number.isFinite(floorBelow(p.x + ux * 0.7, p.z + uz * 0.7, p.y + 0.5))) inp.jumpSeq = (inp.jumpSeq | 0) + 1;
+  }
+  // Flying across a hole: no fighting or strafing, go flat out along the planned route to the far side
+  if (pl.flying && b.path && b.path.length) {
+    const path = b.path;
+    while (path.length > 1 && Math.hypot(navCx(path[0]) - p.x, navCz(path[0]) - p.z) < 0.8) path.shift();
+    const dx = navCx(path[0]) - p.x, dz = navCz(path[0]) - p.z, l = Math.hypot(dx, dz) || 1;
+    inp.z = (dx / l * fwd.x + dz / l * fwd.z);
+    inp.x = (dx / l * right.x + dz / l * right.z);
+  } else if (pl.flying) {   // out over a hole with no plan: full speed back to where it last stood
+    const ix = b.safeX ?? 0, iz = b.safeZ ?? 0, dx = ix - p.x, dz = iz - p.z, l = Math.hypot(dx, dz) || 1;
+    inp.z = (dx / l * fwd.x + dz / l * fwd.z);
+    inp.x = (dx / l * right.x + dz / l * right.z);
   }
   // Falling over a hole: glide back toward the middle
   if (!pl.grounded && p.y < 0.5 && !groundAt(p.x, p.z, p.y) && !(pl.flying && pl.flyLeft > 0.3)) {
@@ -3640,6 +3685,7 @@ function insideSolid(v) { return !!solidAt(v); }
 function damageAt(v) {
   const s = solidAt(v);
   if (!s) return false;
+  if (s.wood !== undefined) woodHit(s.wood, 1);   // wood: each shot wears it down
   const d = dynamics.find((e) => e.s === s);
   if (d && d.hp > 0 && !d.disabled) {
     d.hp--;
@@ -4282,12 +4328,122 @@ function updateAim(me) {
   $('reticle').classList.toggle('lock', !!best);
   // red marker on the locked player (they may be above or below the reticle)
   const lm = $('lockMark');
+  lm.classList.toggle('pre', tapOn());   // (once you lock on, the solid lock marker takes over)
   if (best) {
     tmpEye.copy(aim.pt).project(camera);
     lm.style.display = tmpEye.z < 1 ? 'block' : 'none';
     lm.style.left = ((tmpEye.x + 1) / 2 * innerWidth).toFixed(1) + 'px';
     lm.style.top = ((1 - tmpEye.y) / 2 * innerHeight).toFixed(1) + 'px';
   } else lm.style.display = 'none';
+}
+// ---------- Tap to lock (touch) ----------
+// kind 'pl': an opponent you touched; 'pt': a spot on a wall / floor / wood you tapped. You fire at it while it's
+// within LOCK_CONE of where you're aimed (left/right only, like the auto-aim). Aim away and firing stops; the lock is
+// kept for LOCK_MEMORY seconds so you can swing back onto it.
+const LOCK_CONE = 0.3, LOCK_MEMORY = 2;   // radians (about 17°) either side, seconds
+const tapLock = { kind: null, pl: null, pt: new THREE.Vector3(), wood: -1, on: false, seenAt: 0 };
+const tlV = new THREE.Vector3(), tlNdc = new THREE.Vector2();
+function tapLockAt(x, y, allowSpot) {   // returns true if it locked onto an opponent
+  const me = localPlayer();
+  if (!me || !me.alive || state !== 'play' || !canAct() || me.dropIn) return false;
+  // an opponent near your finger (on screen, in sight): the closest one to where you touched
+  const eye = new THREE.Vector3(me.pos.x, me.pos.y + 1.0, me.pos.z);
+  let best = null, bd = Infinity;
+  for (const o of players) {
+    if (o === me || !o.alive || !o.mesh.visible || !foes(o.slot, me.slot)) continue;
+    tlV.copy(o.mesh.position); tlV.y += 0.9;
+    const dist = tlV.distanceTo(camera.position);
+    tlV.project(camera);
+    if (tlV.z >= 1) continue;
+    const sx = (tlV.x + 1) / 2 * innerWidth, sy = (1 - tlV.y) / 2 * innerHeight;
+    const r = Math.max(44, 900 / Math.max(1, dist));   // bigger finger target up close
+    const d = Math.hypot(sx - x, sy - y);
+    if (d > r || d >= bd) continue;
+    aimC.copy(o.mesh.position); aimC.y += 0.9;
+    if (!hasLineOfSight(eye, aimC)) continue;
+    bd = d; best = o;
+  }
+  if (best) { Object.assign(tapLock, { kind: 'pl', pl: best, wood: -1, seenAt: matchTime }); flashLock(); return true; }
+  if (!allowSpot) return false;
+  tlNdc.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(tlNdc, camera);
+  raycaster.near = camera.position.distanceTo(camTarget) + 0.6; raycaster.far = 90;
+  const hit = raycaster.intersectObjects(arena.objs, true).find((h) => h.object.visible !== false);
+  raycaster.near = 0; raycaster.far = Infinity;
+  if (!hit) { tapLock.kind = null; return false; }   // tapped the sky: let go
+  // a hair off the surface, toward you, so the point is in the open (shots land on it, not inside the wall)
+  tapLock.pt.copy(hit.point).addScaledVector(raycaster.ray.direction, -0.05);
+  Object.assign(tapLock, { kind: 'pt', pl: null, wood: woodAtPoint(hit.point), seenAt: matchTime });
+  flashLock();
+  return false;
+}
+function flashLock() { const m = $('tapMark'); m.style.transition = 'none'; m.style.scale = '1.6'; requestAnimationFrame(() => { m.style.transition = 'scale 0.18s'; m.style.scale = '1'; }); }
+function updateTapLock(me) {   // after updateAim: point the aim at the lock while you're aimed near it
+  const L = tapLock, mark = $('tapMark');
+  L.on = false;
+  if (!tapOn() || !me || me !== localPlayer()) { mark.style.display = 'none'; return; }
+  if (!me.alive || state !== 'play') L.kind = null;
+  if (L.kind === 'pl' && !(L.pl && L.pl.alive && players.includes(L.pl))) L.kind = null;   // gone
+  if (L.kind === 'pt' && L.wood >= 0 && !(arena.wood && arena.wood.get(L.wood) && arena.wood.get(L.wood).hp > 0)) L.kind = null;   // that wood is broken: done
+  if (!L.kind) { mark.style.display = 'none'; return; }
+  const tp = L.kind === 'pl' ? tlV.copy(L.pl.mesh.position).setY(L.pl.mesh.position.y + 0.9) : tlV.copy(L.pt);
+  // left/right angle between where you're aimed and the lock
+  let hx = aimD.x, hz = aimD.z; const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
+  const dx = tp.x - aimO.x, dz = tp.z - aimO.z;   // (from the camera, like the reticle's own aim line)
+  const ang = Math.abs(Math.atan2(dx * hz - dz * hx, dx * hx + dz * hz));
+  let inSight = true;
+  if (L.kind === 'pl') { aimC.copy(me.mesh.position); aimC.y += 1.0; inSight = hasLineOfSight(aimC, tp); }
+  if (ang < LOCK_CONE && inSight) {
+    L.on = true; L.seenAt = matchTime;
+    aim.pt.copy(tp);
+    aim.lock = L.kind === 'pl' ? L.pl : null;   // (an opponent: missiles home on them; a spot: everything goes to the spot)
+  } else if (matchTime - L.seenAt > LOCK_MEMORY) { L.kind = null; mark.style.display = 'none'; return; }
+  $('reticle').classList.toggle('lock', L.on || !!aim.lock);
+  // the marker on what you locked
+  tmpEye.copy(tp).project(camera);
+  if (tmpEye.z >= 1) { mark.style.display = 'none'; return; }
+  mark.style.display = 'block';
+  mark.className = (L.kind === 'pt' ? 'pt' : '') + (L.on ? '' : ' off');
+  mark.style.left = ((tmpEye.x + 1) / 2 * innerWidth).toFixed(1) + 'px';
+  mark.style.top = ((1 - tmpEye.y) / 2 * innerHeight).toFixed(1) + 'px';
+  if (L.kind === 'pl') $('lockMark').style.display = 'none';   // (one marker is enough)
+}
+// ---------- What you're carrying, beside your player: grenades (3 with a pack, 1 when your own is ready, none while it
+// reloads), a blue wings stripe that shortens as you fly, a yellow laser stripe that shortens as you fire ----------
+const GREN_SVG = (px) => `<svg width="${px}" height="${px}" viewBox="0 0 20 20"><rect x="8" y="1.5" width="4" height="3.5" rx="1" fill="#55606B" stroke="#1E2A38" stroke-width="1"/><path d="M12 3 q4 -1 5 2" fill="none" stroke="#1E2A38" stroke-width="1.3" stroke-linecap="round"/><circle cx="10" cy="12" r="7" fill="#3E5A3A" stroke="#1E2A38" stroke-width="1.3"/><path d="M3.4 11.2 h13.2" stroke="#8FB36B" stroke-width="2"/><circle cx="7.5" cy="9.3" r="1.6" fill="rgba(255,255,255,0.45)"/></svg>`;
+let resKey = '', wingsShown = false;
+const resA = new THREE.Vector3(), resB = new THREE.Vector3(), resR = new THREE.Vector3();
+function drawResources(me) {
+  const wrap = $('resWrap');
+  if (!me || !me.alive || me.dropIn || state === 'menu' || state === 'ready' || B.on) { wrap.style.display = 'none'; wingsShown = false; return; }
+  // where your player is on screen, and how tall
+  resA.copy(me.mesh.position); resB.copy(me.mesh.position); resB.y += PLAYER_H;
+  resR.setFromMatrixColumn(camera.matrixWorld, 0);   // camera's right
+  resA.addScaledVector(resR, -0.45); resB.addScaledVector(resR, -0.45);   // a little to the left of you
+  resA.project(camera); resB.project(camera);
+  if (resA.z >= 1 || resB.z >= 1) { wrap.style.display = 'none'; return; }
+  const x = (resA.x + 1) / 2 * innerWidth, yFeet = (1 - resA.y) / 2 * innerHeight, yHead = (1 - resB.y) / 2 * innerHeight;
+  const hPx = Math.max(24, Math.min(160, yFeet - yHead));
+  // grenades
+  const stock = me.grenStock || 0, n = stock > 0 ? stock : grenadeCooldownLeft() <= 0 ? 1 : 0;
+  const gpx = Math.round(Math.max(9, Math.min(16, hPx * 0.17)));
+  // wings: from picking them up until they run out (your own 2 s of flight doesn't show)
+  if (me.flyLeft > BASE_FLY + 0.01) wingsShown = true;
+  if (me.grounded && me.flyLeft <= BASE_FLY + 0.01 || me.flyLeft <= 0.02) wingsShown = false;
+  const fly = wingsShown ? Math.min(1, me.flyLeft / FLY_TIME) : 0;
+  const lz = Math.min(1, (me.laserLeft || 0) / LASER_TIME);
+  if (!n && !fly && !lz) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'flex';
+  wrap.style.left = x.toFixed(1) + 'px'; wrap.style.top = (yFeet - hPx * 0.1).toFixed(1) + 'px';
+  const key = n + ':' + gpx;
+  if (key !== resKey) { resKey = key; $('resGren').innerHTML = GREN_SVG(gpx).repeat(n); }
+  const barH = (hPx * 0.75).toFixed(0) + 'px';
+  for (const [id, f] of [['resFly', fly], ['resLaser', lz]]) {
+    const el = $(id);
+    el.style.display = f > 0 ? 'block' : 'none';
+    if (f > 0) { el.style.height = barH; el.firstChild.style.height = (f * 100).toFixed(1) + '%'; }
+  }
 }
 function grenadeAimPoint(me) {
   if (aim.lock) { const q = aim.lock.mesh.position; return [q.x, q.y, q.z]; }   // locked on a player: land at their feet
@@ -4401,6 +4557,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (look.id === null) {
     look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY;
     look.sx = e.clientX; look.sy = e.clientY; look.at = performance.now();
+    look.gotPl = tapOn() && tapLockAt(e.clientX, e.clientY, false);
   } else return;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
@@ -4438,7 +4595,8 @@ function endPointer(e) {
     look.id = null;
     const now = performance.now();
     if (autoOn() && e.type === 'pointerup' && now - look.at < 260 && Math.hypot(e.clientX - look.sx, e.clientY - look.sy) < 14) {   // a tap
-      if (now - lastTapAt < 380) { toggleWeapon(); lastTapAt = 0; } else lastTapAt = now;
+      if (tapOn() && !look.gotPl) tapLockAt(look.sx, look.sy, true);   // a spot on a wall / the floor (or the sky: let go)
+      // (no more double-tap: the 💣 / 🚀 button above JUMP throws / fires)
     }
   }
 }
@@ -4509,8 +4667,10 @@ const hud = $('hud'), helpBtn = $('helpBtn');
 let helpOn = false;
 function setTouchMode(on) {
   touchMode = on;
-  $('hudText').innerHTML = on && autoFire
-    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone)<br><b>Double-tap</b> the right side: fire your 🚀 missile if you have one, otherwise throw a 💣 grenade, where you aim &nbsp; <b>JUMP</b> hold to glide'
+  $('hudText').innerHTML = on && autoFire && fireMode === 'tap'
+    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Touch an opponent</b> to lock on: you fire at them while you\'re aimed near them (turn away and it stops; turn back soon and it carries on). Two close together? Touch the one you want<br><b>Tap a wall or the floor</b> to fire at that spot (bounce lasers round corners, break wood). Tap the sky to stop<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
+    : on && autoFire
+    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone)<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
     : on
     ? '<b>Left thumb</b>: joystick (up/down = forward/back, left/right = sidestep)<br><b>Right thumb</b>: drag anywhere on the right half to turn and look up/down<br><b>FIRE</b> hold to shoot &nbsp; <b>💣</b> tap to throw a grenade where you look (becomes <b>🚀</b> when you have a missile) &nbsp; <b>JUMP</b> hold to glide'
     : '<b>Click</b> the game to aim with the mouse (Esc gives the mouse back)<br><b>W/S</b> forward/back &nbsp; <b>A/D</b> sidestep &nbsp; <b>Mouse</b> turn and look &nbsp; <b>Hold left button</b> (or F) shoot<br><b>Right-click</b> (or G) grenade where you look, or fire your missile &nbsp; <b>Space</b> jump, hold to glide<br><b>Left-handed?</b> I J K L move, H shoot, O grenade (same as W A S D, F, G)';
@@ -4567,12 +4727,20 @@ $('sndTog').addEventListener('change', (e) => { sfxOn = e.target.checked; try { 
 $('sndTog').addEventListener('pointerdown', (e) => e.stopPropagation());
 // Auto fire (touch screens): your gun fires by itself while the reticle is red (on someone). Double-tap the
 // right side to ready your grenade / missile instead; it's thrown at the next target, then you're back on the gun.
-let autoFire = true;
-try { autoFire = localStorage.getItem('botgliders-autofire') !== 'off'; } catch (e) {}
-$('autoTog').checked = autoFire;
-$('autoTog').addEventListener('change', (e) => { autoFire = e.target.checked; try { localStorage.setItem('botgliders-autofire', autoFire ? 'on' : 'off'); } catch (err) {} weapon2 = false; fireTouch = false; setTouchMode(touchMode); });
-$('autoTog').addEventListener('pointerdown', (e) => e.stopPropagation());
+// Touch firing: 'tap' = tap an opponent (or a spot on a wall / the floor) to lock on and fire at it while you're aimed
+// near it; 'auto' = fires by itself whenever the reticle is red; 'buttons' = the FIRE button
+let fireMode = 'tap';
+try { const m = localStorage.getItem('botgliders-firemode'); fireMode = m === 'auto' || m === 'buttons' || m === 'tap' ? m : localStorage.getItem('botgliders-autofire') === 'off' ? 'buttons' : 'tap'; } catch (e) {}
+let autoFire = fireMode !== 'buttons';
+$('fireModeSel').value = fireMode;
+$('fireModeSel').addEventListener('change', (e) => {
+  fireMode = e.target.value; autoFire = fireMode !== 'buttons';
+  try { localStorage.setItem('botgliders-firemode', fireMode); } catch (err) {}
+  weapon2 = false; fireTouch = false; tapLock.kind = null; setTouchMode(touchMode);
+});
+$('fireModeSel').addEventListener('pointerdown', (e) => e.stopPropagation());
 const autoOn = () => autoFire && touchMode;
+const tapOn = () => autoOn() && fireMode === 'tap';
 let weapon2 = false, w2Next = 0, lastTapAt = 0;
 function hasSecondary(me) { return me && me.alive && (me.missiles > 0 || (me.grenStock || 0) > 0 || grenadeCooldownLeft() <= 0); }
 function toggleWeapon() {   // double-tap: fire your missile if you have one, otherwise throw a grenade, right away, where you aim
@@ -4584,7 +4752,7 @@ function toggleWeapon() {   // double-tap: fire your missile if you have one, ot
 function autoFireTick() {
   if (!autoOn()) return;
   const me = localPlayer();
-  const onTarget = !!aim.lock && me && me.alive && canAct() && !me.dropIn && state === 'play';
+  const onTarget = (tapOn() ? tapLock.on : !!aim.lock) && me && me.alive && canAct() && !me.dropIn && state === 'play';
   if (weapon2) {
     fireTouch = false;
     if (!(me && me.alive && me.missiles > 0)) { weapon2 = false; return; }   // missile gone: back to the gun
@@ -4734,7 +4902,7 @@ async function loadBuiltinArenas() {
       else if (!raw.name || /^my arena$/i.test(String(raw.name).trim()) || /^standard$/i.test(String(raw.name).trim()) || builtinArenas[cleanTitle(raw.name)]) raw.name = fileName;
       const d = sanitizeArena(raw);
       if (d && d.name !== 'Standard' && builtinArenas[d.name]) d.name = `${d.name} (${f})`;   // still clashing: keep both
-      if (d) builtinArenas[d.name] = d;
+      if (d) { d.file = f; builtinArenas[d.name] = d; }   // (file: its name in the arenas folder, for the builder's Open list)
     } catch (e) {}
   }));
   builtinsLoaded = true;
@@ -5802,7 +5970,8 @@ function render(dt, alpha) {
   if (peek.on) peekCamera(dt);
   { const hide = state === 'ready' || (follow && follow.dropIn);   // no aiming until you've landed
     $('reticle').style.visibility = hide ? 'hidden' : ''; if (hide) $('lockMark').style.display = 'none'; }
-  if (follow && state !== 'menu' && state !== 'ready' && !follow.dropIn) updateAim(follow);
+  if (follow && state !== 'menu' && state !== 'ready' && !follow.dropIn) { updateAim(follow); updateTapLock(follow); }
+  else $('tapMark').style.display = 'none';
   if (follow) placeSun(fy.x + fwd.x * 7, camY, fy.z + fwd.z * 7); else placeSun(0, 0, 0);
 
   drawDynamics(tRender);
@@ -5865,12 +6034,12 @@ function render(dt, alpha) {
     // JUMP button = glide meter (same sweep style)
     jumpBtn.style.setProperty('--g', (360 * Math.max(0, me.glideLeft) / GLIDE_MAX).toFixed(0) + 'deg');
     // power-up dials, top right
-    setDial('dialFly', me.alive && (me.flying || me.flyLeft > BASE_FLY + 0.01) ? me.flyLeft || 0 : 0, FLY_TIME);   // shows while flying, or with wings
+    setDial('dialFly', 0, 1);   // (wings and laser now show as stripes beside your player)
     // laser time left: a pink sweep on the FIRE button itself
     const lz = me.alive ? me.laserLeft || 0 : 0;
     fireBtn.classList.toggle('laser', lz > 0);
     if (lz > 0) fireBtn.style.setProperty('--l', (360 * Math.min(1, lz / LASER_TIME)).toFixed(0) + 'deg');
-    setDial('dialLaser', autoOn() ? lz : 0, LASER_TIME);   // no FIRE button to show it on
+    setDial('dialLaser', 0, 1);
     // auto fire: which weapon is ready, under the reticle
     const wt = $('wpnTag'), show = autoOn() && weapon2 && me.alive;
     const txt = show ? '🚀 ready' : '';
@@ -5888,6 +6057,7 @@ function render(dt, alpha) {
     }
   }
   $('hpWrap').style.display = showHp ? 'block' : 'none';
+  drawResources(me);
   if (showHp) {
     const f = Math.max(0, me.hp) / MAX_HP;
     const bar = $('hpBar');
@@ -6552,24 +6722,34 @@ document.querySelectorAll('#bTools button[data-t]').forEach((btn) => btn.addEven
   const shaped = bUpdateShapes();
   bAfterEdit(shaped);
 }));
-function bRefreshOpen() {
-  $b('bOpen').innerHTML = arenaOptions('<option value="">Open…</option>');
+function bRefreshOpen() {   // GitHub arenas by FILE name (names inside files can repeat), then ones saved on this device
+  const files = Object.values(builtinArenas).filter((d) => d.file).sort((a, b) => a.file.localeCompare(b.file, undefined, { sensitivity: 'base' }));
+  const mine = Object.keys(loadArenas()).sort();
+  let html = '<option value="">Open…</option>';
+  if (files.length) html += '<optgroup label="arenas folder">' + files.map((d) => `<option value="b:${escHtml(d.name)}">${escHtml(d.file)}</option>`).join('') + '</optgroup>';
+  if (mine.length) html += '<optgroup label="Saved on this device">' + mine.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('') + '</optgroup>';
+  $b('bOpen').innerHTML = html;
 }
+const slugFile = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'arena';
 $b('bOpen').addEventListener('change', (e) => {
   const key = e.target.value, d = arenaByKey(key);
   e.target.value = '';
   if (!d) return;
   B.data = JSON.parse(JSON.stringify(d)); B.sel.clear(); $b('bName').value = d.name;
+  B.file = d.file || null; B.fileName = d.name;   // Export goes back out under the same file name (unless you rename it)
   bRebuild();
-  bMsg(key.startsWith('b:') ? `Opened built-in "${d.name}". Save keeps your own copy on this device.` : `Opened "${d.name}".`);
+  bMsg(d.file ? `Opened ${d.file} ("${d.name}"). Export saves it as ${d.file} again; rename it to make a new file.` : `Opened "${d.name}".`);
 });
 // Export: download the arena as a .json file (put it in your GitHub "arenas" folder to make it built-in)
 $b('bExport').addEventListener('click', () => {
   const name = cleanTitle($b('bName').value) || B.data.name || 'My Arena';
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
   const out = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {} };
-  const file = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'arena';
-  const done = () => bMsg(`Exported "${file}.json". Upload it to the arenas folder on GitHub to make it built-in.`);
+  // the file you opened keeps its file name; a new or renamed arena gets one from its name
+  const file = B.file && name === B.fileName ? B.file.replace(/\.json$/i, '') : slugFile(name);
+  const clash = Object.values(builtinArenas).some((d) => d.file && d.file.toLowerCase() === (file + '.json').toLowerCase()) && !(B.file && B.file.toLowerCase() === (file + '.json').toLowerCase());
+  const done = () => bMsg(clash ? `Exported "${file}.json" — careful: the arenas folder already has a ${file}.json (a different arena). Uploading this replaces it; rename to keep both.`
+    : `Exported "${file}.json". Upload it to the arenas folder on GitHub to make it built-in.`);
   if (artifactDownloads) {   // inside the claude.ai preview, files go through its save dialog
     artifactDownloads.save({ filename: file + '.json', data: JSON.stringify(out) }).then(done, () => bMsg('Export cancelled.'));
     return;
@@ -6591,11 +6771,11 @@ $b('bFile').addEventListener('change', async (e) => {
   let d = null;
   try { const raw = JSON.parse(await f.text()); if (!raw.name) raw.name = f.name.replace(/\.json$/i, ''); d = sanitizeArena(raw); } catch (err) {}
   if (!d) { bMsg("That file isn't a Bot Gliders arena."); return; }
-  B.data = d; B.sel.clear(); $b('bName').value = d.name;
+  B.data = d; B.sel.clear(); $b('bName').value = d.name; B.file = f.name; B.fileName = d.name;
   bRebuild(); bMsg(`Imported "${d.name}". Tap Save to keep it on this device.`);
 });
 $b('bNew').addEventListener('click', () => {
-  B.data = blankArenaData(); B.data.spawns = generateSpawns(B.data); B.sel.clear(); $b('bName').value = '';
+  B.data = blankArenaData(); B.data.spawns = generateSpawns(B.data); B.sel.clear(); $b('bName').value = ''; B.file = null;
   bRebuild(); bMsg('New flat arena. Tap or drag to select squares.');
 });
 $b('bSave').addEventListener('click', () => {
@@ -6662,7 +6842,7 @@ function stopTest() {
   B.testing = false;
   clearPlayers();
   // the game's own screen bits aren't redrawn in the editor: put them away (health bar, pointer arrows)
-  $('hpWrap').style.display = 'none';
+  $('hpWrap').style.display = 'none'; $('resWrap').style.display = 'none';
   for (const el of document.querySelectorAll('#oppPtrs > div')) el.style.display = 'none';
   state = 'menu';
   refreshHud();
