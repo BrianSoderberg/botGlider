@@ -176,7 +176,8 @@
   #lockMark { position: fixed; width: 30px; height: 30px; margin: -15px 0 0 -15px; display: none; pointer-events: none;
     border: 3px solid #FF4D4D; border-radius: 6px; transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(255,255,255,0.8); }
   #reticle.lock::after { background: #FF4D4D; }
-  #lockMark.pre { border-style: dashed; }   /* tap to lock: someone under your aim, not locked on yet */
+  #lockMark.pre { border-style: dashed; }
+  #lockMark.hid { border-style: dashed; border-color: #FFC83D; }   /* 🐝: someone behind cover the bees will go round to */   /* tap to lock: someone under your aim, not locked on yet */
   /* tap to lock: what you tapped (a person: diamond; a spot on a wall or floor: ring). Solid red while firing,
      faded and dashed while you're aimed away (it's remembered for a moment) */
   #tapMark { position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: none; pointer-events: none; z-index: 2;
@@ -416,7 +417,7 @@
   </div>
   <div id="bColors"></div>
   <div id="bGhost"></div>
-  <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Laser" aria-label="Laser">⚡</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
+  <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Homing bees" aria-label="Homing bees">🐝</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
 </div>
 <div id="err">Couldn't start 3D. This page needs WebGL and access to unpkg.com.</div>
 
@@ -446,12 +447,13 @@ const MISSILE_SPEED = 5.5, MISSILE_TURN = 2.2, MISSILE_DMG = 85, MISSILE_LIFE = 
 const STANDARD_FLAGS = [[2.4, 2.4], [-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4]];
 const FLAG_R = 1.3, BASE_R = 2.2;   // grab a flag / bring it home within these distances
 const KILL_STEPS = [3, 5, 10, 15, 20, 25, 30];   // Free for all: kills needed to win
-const PICKUP_ICON = { hp: '❤️', fly: '🪽', gren: '💣', laser: '⚡', missile: '🚀' };
+const PICKUP_ICON = { hp: '❤️', fly: '🪽', gren: '💣', laser: '🐝', missile: '🚀' };   // ('laser' is the homing bees now: same name in arena files)
 const STANDARD_PICKUPS = [['hp', 7.1, 7.1], ['fly', -7.1, 7.1], ['gren', -7.1, -7.1], ['laser', 7.1, -7.1], ['missile', 0, 10.5]];
 const FLY_TIME = 4;          // seconds of flying from a wings pickup, used up only while you're over a hole (or off the edge)
 const BASE_FLY = 2;          // everyone can fly this long; it fills back up whenever you're standing on something
 const GREN_PACK = 3;         // throws in a row before the normal cooldown
-const LASER_TIME = 5, LASER_DMG = 25, LASER_SPEED = 42, LASER_LIFE = 0.9, LASER_COOLDOWN = 0.4;   // range: about 38 m in all, bounces included
+const LASER_TIME = 5, LASER_COOLDOWN = 0.25;   // the 🐝 pickup (still called 'laser' in arena files): 5 s of firing homing bees, one every 0.25 s
+const BEE_SPEED = 13, BEE_DMG = 9, BEE_LIFE = 4, BEE_RANGE = 28, BEE_CONE = 0.45;   // a bee finds people behind cover up to BEE_RANGE m away, within ~24° of your aim
 // Death timing (seconds): confetti burst + quick fade out, pause, fade back in upright with a halo,
 // float away. Respawn (parachute) waits until all of it is done.
 const DIE_OUT = 0.25, DIE_GONE = 0.55, DIE_IN = 0.45, DIE_FLOAT = 1.6;
@@ -473,7 +475,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-17 14:40';
+const BUILD = '2026-12-28 07:30';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -2084,7 +2086,7 @@ function placeAtSpawn(pl, byChute = false, high = false) {
 }
 
 // ================= Pickups =================
-const PICKUP_NAMES = { hp: '+ Health', fly: 'Fly! Lift off to drop', gren: 'Grenade pack: 3 throws', laser: 'Laser!', missile: 'Homing missile! Tap 🚀 to fire' };
+const PICKUP_NAMES = { hp: '+ Health', fly: 'Fly! Lift off to drop', gren: 'Grenade pack: 3 throws', laser: 'Homing bees! They find people behind cover', missile: 'Homing missile! Tap 🚀 to fire' };
 // Simple floating icons: red cross, white wings, three grenades, a glowing spear
 function makePickupIcon(kind) {
   const g = new THREE.Group();
@@ -2117,7 +2119,17 @@ function makePickupIcon(kind) {
     }
   } else if (kind === 'missile') {
     const m = makeMissileModel(); m.rotation.z = -0.6; m.scale.setScalar(1.6); g.add(m);
-  } else if (kind === 'laser') {
+  } else if (kind === 'laser') {   // homing bees: a big cartoon bee
+    const bee = new THREE.Group(), y = toon(0xFFC83D), k = toon(0x1E2A38);
+    bee.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12).scale(1.35, 1, 1), y));
+    for (const x of [-0.1, 0.14]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.302, 0.302, 0.1, 18, 1, true).rotateZ(Math.PI / 2), k); b.position.x = x; b.scale.set(1, 1, 1); bee.add(b); }
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), k); head.position.x = -0.42; bee.add(head);
+    for (const zz of [-0.06, 0.06]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), toon(0xffffff)); e.position.set(-0.53, 0.05, zz); bee.add(e); }
+    const sting = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 8).rotateZ(Math.PI / 2), k); sting.position.x = 0.47; bee.add(sting);
+    const wm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) { const w = new THREE.Mesh(new THREE.CircleGeometry(0.26, 14).scale(1, 0.6, 1), wm); w.position.set(0.02, 0.32, side * 0.12); w.rotation.x = side * 0.5; w.rotation.y = 0.2; bee.add(w); }
+    g.add(bee);
+  } else if (kind === 'laserOld') {
     // lightning bolt, like the ⚡ icon in the builder
     const bolt = new THREE.Shape();
     bolt.moveTo(0.1, 0.55); bolt.lineTo(-0.28, -0.04); bolt.lineTo(-0.02, -0.04); bolt.lineTo(-0.14, -0.55);
@@ -2867,6 +2879,17 @@ const sfx = {
       tone('triangle', 1900, 500, t0, 0.08, 0.04 * v);
     } catch (e) {}
   },
+  bee(v) {   // a short angry "bzzz"
+    if (!sfxReady()) return;
+    try {
+      const t0 = audioCtx.currentTime, f = audioCtx.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.2; f.connect(sfxOut);
+      const o = tone('sawtooth', 210 + Math.random() * 40, 240, t0, 0.22, 0.09 * v, f);
+      const lfo = audioCtx.createOscillator(), lg = audioCtx.createGain();
+      lfo.frequency.value = 55; lg.gain.value = 25; lfo.connect(lg); lg.connect(o.frequency);
+      lfo.start(t0); lfo.stop(t0 + 0.25);
+    } catch (e) {}
+  },
   laser(v) {   // bright "pyeww" with a wobble
     if (!sfxReady()) return;
     try {
@@ -2958,7 +2981,7 @@ function shotSounds() {
     if (q.heard) continue;
     q.heard = true;
     const v = sfxVol(q.pos.x, q.pos.z) * (q.owner === mySlot ? 1 : 0.6);
-    if (q.missile) sfx.woah(v); else if (q.laser) sfx.laser(v); else sfx.bolt(v);
+    if (q.missile) sfx.woah(v); else if (q.laser) sfx.bee(v); else sfx.bolt(v);
   }
 }
 
@@ -3602,10 +3625,22 @@ const laserGeoInner = new THREE.CylinderGeometry(0.05, 0.05, 2.5, 6, 1, false).r
 const laserMats = COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.45, depthWrite: false }));
 const laserCore = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
 function laserCoreMat() { return laserCore; }
-function spawnLaserMesh(slot) {
+// Homing bee: a fat little yellow-and-black body with two flapping see-through wings (points along -Z like lookAt wants)
+const beeBodyGeo = new THREE.SphereGeometry(0.16, 12, 9).scale(1, 0.9, 1.45);
+const beeBandGeo = new THREE.CylinderGeometry(0.163, 0.163, 0.07, 14, 1, true).rotateX(Math.PI / 2);
+const beeWingGeo = new THREE.CircleGeometry(0.15, 10).scale(1, 0.55, 1).rotateX(-Math.PI / 2);
+const beeBodyMat = new THREE.MeshBasicMaterial({ color: 0xFFC83D }), beeBandMat = new THREE.MeshBasicMaterial({ color: 0x1E2A38, side: THREE.DoubleSide });
+const beeWingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide });
+function spawnLaserMesh(slot) {   // (the 🐝 pickup's shot)
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(laserGeoOuter, laserMats[slot] || laserMats[0]), new THREE.Mesh(laserGeoInner, laserCore));
-  g.userData.laser = true;
+  g.add(new THREE.Mesh(beeBodyGeo, beeBodyMat));
+  for (const z of [-0.04, 0.09]) { const b = new THREE.Mesh(beeBandGeo, beeBandMat); b.position.z = z; g.add(b); }
+  const sting = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.1, 6).rotateX(Math.PI / 2), beeBandMat); sting.position.z = 0.27; g.add(sting);
+  const wings = [-1, 1].map((side) => { const w = new THREE.Mesh(beeWingGeo, beeWingMat); w.position.set(side * 0.13, 0.12, -0.02); w.userData.side = side; g.add(w); return w; });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.24, 16), new THREE.MeshBasicMaterial({ color: COLORS[slot] ?? 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+  ring.position.z = 0.05; g.add(ring);   // a ring in the shooter's colour: whose bee is it
+  g.userData.laser = true; g.userData.wings = wings; g.userData.seed = Math.random() * 10;
+  g.scale.setScalar(1.25);
   scene.add(g);
   return g;
 }
@@ -3674,8 +3709,13 @@ function updateMissileTrails(dt) {
     p.m.position.y += dt * 0.25;   // drifts up a little like smoke
   }
 }
+function aimLaserMesh(m, pos, dir) {   // a bee: faces where it's flying, wings buzzing
+  m.position.copy(pos);
+  if (dir.lengthSq() > 1e-6) { lzLook.copy(pos).sub(dir); m.lookAt(lzLook); }   // (lookAt turns +Z, the sting, toward the point behind it: the head leads)
+  const t = performance.now() / 1000 + m.userData.seed;
+  for (const w of m.userData.wings) w.rotation.z = w.userData.side * (0.3 + Math.sin(t * 70) * 0.5);
+}
 const lzLook = new THREE.Vector3();
-function aimLaserMesh(m, pos, dir, trav) { aimStreak(m, pos, dir, 2.2, trav); }
 function aimMissile(m, pos, dir) { m.position.copy(pos); lzLook.copy(pos).add(dir); m.lookAt(lzLook); }   // the rocket sits right at its spot
 function solidAt(v) {
   for (const s of solids) if (v.y > s.min.y && v.y < s.max.y && footIn(s, v.x, v.z)) return s;
@@ -3977,9 +4017,14 @@ function updateShots(dt) {
       if (to.length() < 0.6 || to.x * f.x + to.z * f.z < 0) to = null;   // too close / behind you: just shoot ahead
     }
     if (pl.isBot && pl.missiles > 0) { launchMissile(pl); continue; }   // bots fire their missile with the trigger; people use the middle button
-    if (laser) {   // a straight, fast spear: bounces up to 3 times off walls (within its range) and goes through the first player it hits
-      const vel = to ? to.normalize().multiplyScalar(LASER_SPEED) : f.multiplyScalar(LASER_SPEED);
-      shots.push({ id: ++shotId, laser: true, pos, from: pos.clone(), vel, born: matchTime, die: matchTime + LASER_LIFE, bounces: 3, hits: new Set(), owner: pl.slot, mesh: spawnLaserMesh(pl.slot) });
+    if (laser) {   // a homing bee: heads for who you're aimed at (even behind cover), flying round walls to get there
+      const lockSlot = pl.isBot ? (pl.bot.target ? pl.bot.target.slot : -1) : (pl.lockSlot ?? -1);
+      const tgt = players.find((q) => q.slot === lockSlot && q.alive && foes(q.slot, pl.slot)) || beeHiddenTarget(pl);
+      const dir = (to ? to.normalize() : f.clone());
+      const sx = -dir.z, sz = dir.x, spread = (Math.random() - 0.5) * 0.7;   // fan out a bit, and up
+      dir.x += sx * spread; dir.z += sz * spread; dir.y += 0.25 + Math.random() * 0.2; dir.normalize();
+      shots.push({ id: ++shotId, laser: true, pos, from: pos.clone(), vel: dir.multiplyScalar(BEE_SPEED * 0.75), born: matchTime, die: matchTime + BEE_LIFE,
+        target: tgt ? tgt.slot : -1, look: 0, losAt: -1, los: false, owner: pl.slot, mesh: spawnLaserMesh(pl.slot) });
       continue;
     }
     let vel;
@@ -4071,61 +4116,108 @@ function stepMissile(s, dt) {   // returns true when it's done
   if (matchTime - s.born > MISSILE_LIFE) { missileBoom(s, null); return true; }
   return s.pos.y < arena.fallY;
 }
-const lzPrev = new THREE.Vector3();
-function stepLaser(s, dt) {
-  const N = 4, h = dt / N;
+// ---------- Homing bees ----------
+// Who a bee goes after when you're not aimed straight at anyone you can see: the closest-to-your-aim opponent
+// within BEE_RANGE, even behind a wall (the same rule the reticle uses to show the dashed "behind cover" marker)
+function beeHiddenTarget(pl) {
+  const ax = pl.aimPt ? pl.aimPt.x - pl.pos.x : -Math.sin(pl.yaw), az = pl.aimPt ? pl.aimPt.z - pl.pos.z : -Math.cos(pl.yaw);
+  const al = Math.hypot(ax, az) || 1, hx = ax / al, hz = az / al;
+  let best = null, bestA = BEE_CONE;
+  for (const o of players) {
+    if (o === pl || !o.alive || !foes(o.slot, pl.slot)) continue;
+    const dx = o.pos.x - pl.pos.x, dz = o.pos.z - pl.pos.z, t = dx * hx + dz * hz;
+    if (t < 1 || Math.hypot(dx, dz, o.pos.y - pl.pos.y) > BEE_RANGE) continue;
+    const a = Math.abs(dx * hz - dz * hx) / t;
+    if (a < bestA) { bestA = a; best = o; }
+  }
+  return best;
+}
+// The way to a target, round walls: a distance map over the bot grid, counted out from the target's square. A square
+// is open to a bee flying at height fh if it's a hole or its floor/top is well below fh. Shared by every bee chasing the
+// same person at about the same height; refreshed a few times a second as they move.
+const beeMaps = new Map();
+let beeQ = new Int32Array(NAV_ALLOC);
+const beeOpen = (k, fh) => !(nav.h[k] > fh - 0.75);   // (NaN = hole: open)
+function beeMap(tgt, fh) {
+  const key = tgt.slot * 1000 + Math.round(fh * 2);
+  let M = beeMaps.get(key);
+  if (M && matchTime - M.at < 0.3 && M.key === nav.key) return M.d;
+  if (!M) { M = { d: new Float32Array(NAV_ALLOC) }; beeMaps.set(key, M); }
+  M.at = matchTime; M.key = nav.key;
+  const d = M.d; d.fill(1e9);
+  const g = navCell(tgt.pos.x, tgt.pos.z);
+  if (g < 0) return d;
+  let head = 0, tail = 0; d[g] = 0; beeQ[tail++] = g;
+  while (head < tail) {
+    const k = beeQ[head++], i = k % NAV_N, j = (k / NAV_N) | 0, nd = d[k] + 1;
+    if (i > 0 && d[k - 1] > nd && beeOpen(k - 1, fh)) { d[k - 1] = nd; beeQ[tail++] = k - 1; }
+    if (i < NAV_N - 1 && d[k + 1] > nd && beeOpen(k + 1, fh)) { d[k + 1] = nd; beeQ[tail++] = k + 1; }
+    if (j > 0 && d[k - NAV_N] > nd && beeOpen(k - NAV_N, fh)) { d[k - NAV_N] = nd; beeQ[tail++] = k - NAV_N; }
+    if (j < NAV_N - 1 && d[k + NAV_N] > nd && beeOpen(k + NAV_N, fh)) { d[k + NAV_N] = nd; beeQ[tail++] = k + NAV_N; }
+  }
+  return d;
+}
+const bzTo = new THREE.Vector3(), bzTp = new THREE.Vector3();
+function stepLaser(s, dt) {   // (the bee's step; returns true when it's done)
+  let tgt = players.find((p) => p.slot === s.target && p.alive);
+  s.look -= dt;
+  if (!tgt && s.look <= 0) {   // nobody to chase (yet): the nearest opponent it can see, roughly ahead
+    s.look = 0.3;
+    let best = 18;
+    for (const p of players) {
+      if (!p.alive || !foes(p.slot, s.owner)) continue;
+      bzTp.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
+      const dd = bzTp.distanceTo(s.pos);
+      if (dd < best && bzTo.copy(bzTp).sub(s.pos).dot(s.vel) > 0 && hasLineOfSight(s.pos, bzTp)) { best = dd; tgt = p; }
+    }
+    if (tgt) s.target = tgt.slot;
+  }
+  if (tgt) {
+    bzTp.set(tgt.pos.x, tgt.pos.y + 0.9, tgt.pos.z);
+    if (matchTime - s.losAt > 0.1) { s.losAt = matchTime; s.los = hasLineOfSight(s.pos, bzTp); }
+    if (s.los || matchTime - s.born < 0.15) bzTo.copy(bzTp).sub(s.pos);   // in sight: straight at them
+    else {   // round the wall: step to the neighbouring square that's closest to them (by the bees' map)
+      const fh = Math.max(tgt.pos.y + 0.9, Math.min(s.pos.y, tgt.pos.y + 2.5));
+      const d = beeMap(tgt, fh), k = navCell(s.pos.x, s.pos.z);
+      let bk = -1, bd = k >= 0 ? d[k] : 1e9;
+      if (k >= 0) {
+        const i = k % NAV_N, j = (k / NAV_N) | 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ni = i + di, nj = j + dj;
+          if ((!di && !dj) || ni < 0 || nj < 0 || ni >= NAV_N || nj >= NAV_N) continue;
+          const nk = nj * NAV_N + ni;
+          if (di && dj && (!beeOpen(j * NAV_N + ni, fh) || !beeOpen(nj * NAV_N + i, fh))) continue;   // no cutting wall corners
+          const v = d[nk] + (di && dj ? 0.4 : 0);
+          if (v < bd) { bd = v; bk = nk; }
+        }
+      }
+      if (bk >= 0) bzTo.set(navCx(bk) - s.pos.x, fh - s.pos.y, navCz(bk) - s.pos.z);
+      else bzTo.copy(bzTp).sub(s.pos);
+    }
+  } else bzTo.copy(s.vel);
+  // steer: quick turns, a little wobble, never quite straight
+  const w = Math.sin((matchTime - s.born) * 11 + s.id) * 0.18;
+  bzTo.normalize(); bzTo.x += -bzTo.z * w; bzTo.z += bzTo.x * w; bzTo.normalize().multiplyScalar(BEE_SPEED);
+  s.vel.lerp(bzTo, Math.min(1, dt * (tgt ? 6 : 2)));
+  const N = 3, h = dt / N;
   for (let n = 0; n < N; n++) {
-    lzPrev.copy(s.pos);
     s.pos.addScaledVector(s.vel, h);
-    // wall / block: reflect off the face it came through
-    let nx = 0, ny = 0, nz = 0;
-    const sol = solidAt(s.pos);
-    if (sol && sol.poly && lzPrev.y < sol.max.y) {   // slanted side: mirror off it at its real angle
-      damageAt(s.pos);
-      const [ux, uz] = convexSideNormal(sol.poly, lzPrev.x, lzPrev.z), d = s.vel.x * ux + s.vel.z * uz;
-      addSpark(lzPrev.x, lzPrev.y, lzPrev.z, s.owner);
-      if (s.bounces <= 0) return true;
-      s.bounces--; s.pos.copy(lzPrev);
-      if (d < 0) { s.vel.x -= 2 * d * ux; s.vel.z -= 2 * d * uz; }
-      continue;
-    }
-    if (sol) {
-      damageAt(s.pos);
-      if (lzPrev.x <= sol.min.x || lzPrev.x >= sol.max.x) nx = 1;
-      else if (lzPrev.z <= sol.min.z || lzPrev.z >= sol.max.z) nz = 1;
-      else ny = 1;
-    } else if (arena.custom && (Math.abs(s.pos.x) > GRID_HALF || Math.abs(s.pos.z) > GRID_HALF)) {
-      if (Math.abs(s.pos.x) > GRID_HALF) nx = 1; else nz = 1;
-    } else if (arena.round && Math.hypot(s.pos.x, s.pos.z) > WALL_R) {
-      const r = Math.hypot(s.pos.x, s.pos.z);
-      const ux = s.pos.x / r, uz = s.pos.z / r, d = s.vel.x * ux + s.vel.z * uz;
-      addSpark(lzPrev.x, lzPrev.y, lzPrev.z, s.owner);
-      if (s.bounces <= 0) return true;
-      s.bounces--; s.pos.copy(lzPrev); s.vel.x -= 2 * d * ux; s.vel.z -= 2 * d * uz;
-      continue;
-    } else if (!arena.round && !arena.custom && !insideArena(s.pos.x, s.pos.z)) return true;
-    if (nx || ny || nz) {
-      addSpark(lzPrev.x, lzPrev.y, lzPrev.z, s.owner);
-      if (s.bounces <= 0) return true;
-      s.bounces--; s.pos.copy(lzPrev);
-      if (nx) s.vel.x = -s.vel.x; if (ny) s.vel.y = -s.vel.y; if (nz) s.vel.z = -s.vel.z;
-      continue;
-    }
+    if (solidAt(s.pos)) { damageAt(s.pos); addSpark(s.pos.x, s.pos.y, s.pos.z, s.owner); return true; }   // splat (and chips wood)
     for (const pl of players) {
-      if (!pl.alive || !foes(pl.slot, s.owner) || s.hits.has(pl.slot)) continue;
+      if (!pl.alive || !foes(pl.slot, s.owner)) continue;
       const dx = s.pos.x - pl.pos.x, dz = s.pos.z - pl.pos.z;
-      if (Math.hypot(dx, dz) < PLAYER_R + 0.12 && s.pos.y > pl.pos.y && s.pos.y < pl.pos.y + PLAYER_H) {
-        s.hits.add(pl.slot);
+      if (Math.hypot(dx, dz) < PLAYER_R + 0.22 && s.pos.y > pl.pos.y - 0.1 && s.pos.y < pl.pos.y + PLAYER_H + 0.1) {
         addSpark(s.pos.x, s.pos.y, s.pos.z, s.owner);
         const hl = Math.hypot(s.vel.x, s.vel.z) || 1;
-        const kb = (arena.mode === 'knockoff' ? 1 : arena.mode === 'koth' ? 0.6 : ELIM_KNOCK) * 0.7;
+        const kb = (arena.mode === 'knockoff' ? 1 : arena.mode === 'koth' ? 0.6 : ELIM_KNOCK) * 0.35;   // a sting, not a shove
         pushPlayer(pl, (s.vel.x / hl) * KNOCK * kb, KNOCK_UP * kb, (s.vel.z / hl) * KNOCK * kb, STUN * kb);
         tagHit(pl, s.owner);
-        if (arena.mode !== 'knockoff' && state === 'play') hurt(pl, LASER_DMG, s.owner, 'Lasered!');
-        if (s.hits.size >= 2) return true;   // through one player, stops in the second
+        if (arena.mode !== 'knockoff' && state === 'play') hurt(pl, BEE_DMG, s.owner, 'Stung!');
+        return true;
       }
     }
   }
+  if ((arena.custom && (Math.abs(s.pos.x) > GRID_HALF + 4 || Math.abs(s.pos.z) > GRID_HALF + 4)) || (!arena.custom && !insideArena(s.pos.x, s.pos.z))) return true;
   return matchTime > s.die || s.pos.y < arena.fallY;
 }
 // Who hit you last gets the kill (also when a shot knocks you into a hole within a few seconds)
@@ -4320,6 +4412,19 @@ function updateAim(me) {
     if (!hasLineOfSight(eye, aimC)) continue;
     bestA = side / t; best = o;
   }
+  // carrying 🐝: nobody in sight, but someone behind cover close to your aim and in range? The bees can get them
+  aim.hidden = false;
+  if (!best && me.alive && (me.laserLeft || 0) > 0) {
+    let bestH = BEE_CONE;
+    for (const o of players) {
+      if (o === me || !o.alive || !o.mesh.visible || sameTeam(o.slot, me.slot)) continue;
+      const dx = o.mesh.position.x - me.mesh.position.x, dz = o.mesh.position.z - me.mesh.position.z, t = dx * hx + dz * hz;
+      if (t < 1 || Math.hypot(dx, dz, o.mesh.position.y - me.mesh.position.y) > BEE_RANGE) continue;
+      const a = Math.abs(dx * hz - dz * hx) / t;
+      if (a < bestH) { bestH = a; best = o; }
+    }
+    if (best) aim.hidden = true;
+  }
   aim.lock = best;
   if (best) aim.pt.copy(best.mesh.position).setY(best.mesh.position.y + 0.9);
   else if (hit) aim.pt.copy(hit.point);
@@ -4329,6 +4434,7 @@ function updateAim(me) {
   // red marker on the locked player (they may be above or below the reticle)
   const lm = $('lockMark');
   lm.classList.toggle('pre', tapOn());   // (once you lock on, the solid lock marker takes over)
+  lm.classList.toggle('hid', aim.hidden);   // behind cover (bees only)
   if (best) {
     tmpEye.copy(aim.pt).project(camera);
     lm.style.display = tmpEye.z < 1 ? 'block' : 'none';
@@ -4668,9 +4774,9 @@ let helpOn = false;
 function setTouchMode(on) {
   touchMode = on;
   $('hudText').innerHTML = on && autoFire && fireMode === 'tap'
-    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Touch an opponent</b> to lock on: you fire at them while you\'re aimed near them (turn away and it stops; turn back soon and it carries on). Two close together? Touch the one you want<br><b>Tap a wall or the floor</b> to fire at that spot (bounce lasers round corners, break wood). Tap the sky to stop<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
+    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Touch an opponent</b> to lock on: you fire at them while you\'re aimed near them (turn away and it stops; turn back soon and it carries on). Two close together? Touch the one you want<br><b>Tap a wall or the floor</b> to fire at that spot (break wood). Tap the sky to stop<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
     : on && autoFire
-    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone)<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
+    ? '<b>Left thumb</b>: joystick &nbsp; <b>Right thumb</b>: drag anywhere on the right to turn and aim<br><b>Auto fire</b>: your gun shoots by itself while the aim ring is red (on someone). With 🐝 bees it also fires at people behind cover (yellow dashed marker): the bees fly round to them<br><b>💣 / 🚀</b> (above JUMP): grenade, or your missile when you have one, where you aim &nbsp; <b>JUMP</b> hold to glide'
     : on
     ? '<b>Left thumb</b>: joystick (up/down = forward/back, left/right = sidestep)<br><b>Right thumb</b>: drag anywhere on the right half to turn and look up/down<br><b>FIRE</b> hold to shoot &nbsp; <b>💣</b> tap to throw a grenade where you look (becomes <b>🚀</b> when you have a missile) &nbsp; <b>JUMP</b> hold to glide'
     : '<b>Click</b> the game to aim with the mouse (Esc gives the mouse back)<br><b>W/S</b> forward/back &nbsp; <b>A/D</b> sidestep &nbsp; <b>Mouse</b> turn and look &nbsp; <b>Hold left button</b> (or F) shoot<br><b>Right-click</b> (or G) grenade where you look, or fire your missile &nbsp; <b>Space</b> jump, hold to glide<br><b>Left-handed?</b> I J K L move, H shoot, O grenade (same as W A S D, F, G)';
@@ -4729,13 +4835,13 @@ $('sndTog').addEventListener('pointerdown', (e) => e.stopPropagation());
 // right side to ready your grenade / missile instead; it's thrown at the next target, then you're back on the gun.
 // Touch firing: 'tap' = tap an opponent (or a spot on a wall / the floor) to lock on and fire at it while you're aimed
 // near it; 'auto' = fires by itself whenever the reticle is red; 'buttons' = the FIRE button
-let fireMode = 'tap';
-try { const m = localStorage.getItem('botgliders-firemode'); fireMode = m === 'auto' || m === 'buttons' || m === 'tap' ? m : localStorage.getItem('botgliders-autofire') === 'off' ? 'buttons' : 'tap'; } catch (e) {}
+let fireMode = 'auto';
+try { const m = localStorage.getItem('botgliders-firemode2'); fireMode = m === 'auto' || m === 'buttons' || m === 'tap' ? m : localStorage.getItem('botgliders-autofire') === 'off' ? 'buttons' : 'auto'; } catch (e) {}   // ('…2': back to Auto fire as the default for everyone)
 let autoFire = fireMode !== 'buttons';
 $('fireModeSel').value = fireMode;
 $('fireModeSel').addEventListener('change', (e) => {
   fireMode = e.target.value; autoFire = fireMode !== 'buttons';
-  try { localStorage.setItem('botgliders-firemode', fireMode); } catch (err) {}
+  try { localStorage.setItem('botgliders-firemode2', fireMode); } catch (err) {}
   weapon2 = false; fireTouch = false; tapLock.kind = null; setTouchMode(touchMode);
 });
 $('fireModeSel').addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -6102,7 +6208,7 @@ function rulesFor(mode) {
   const hillMove = hs === 1 ? 'It stays put.' : `It moves every ${Math.round(hs ? KOTH_ROUND / hs : KOTH_MOVE_EVERY)} s.`;
   const extras = [
     '<b>GRENADE</b> throws where you aim.',
-    ...(pickups.length ? ['Pickups: ❤ health · 🪽 fly · 💣 3 grenades · ⚡ laser · 🚀 homing missile'] : []),
+    ...(pickups.length ? ['Pickups: ❤ health · 🪽 fly · 💣 3 grenades · 🐝 homing bees · 🚀 homing missile'] : []),
     '<b>Yellow pads</b> move lifts and covers.',
   ];
   const T = teams.on;
