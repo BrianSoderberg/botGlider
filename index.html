@@ -475,7 +475,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 07:30';
+const BUILD = '2026-12-28 08:10';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -4721,7 +4721,8 @@ document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: fals
   let lastEnd = 0;
   document.addEventListener('touchend', (e) => {
     const t = e.target, now = performance.now();
-    const inMenu = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || (t.closest && t.closest('#menu, #hud, #builder')));
+    // (buttons and dialogs are never blocked: a quick second tap, or a tap right after letting go of the joystick, still has to press them)
+    const inMenu = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'BUTTON' || (t.closest && t.closest('#menu, #hud, #builder, #rulesBox, #optBox, button')));
     if (!inMenu && now - lastEnd < 350) e.preventDefault();
     lastEnd = now;
   }, { passive: false });
@@ -6223,8 +6224,7 @@ function rulesFor(mode) {
 let rulesKey = '';
 let rulesOn = false;   // rules text only when you ask for it
 const rulesTog = document.getElementById('rulesTog');
-rulesTog.addEventListener('pointerdown', (e) => e.stopPropagation());
-rulesTog.addEventListener('click', () => { rulesOn = !rulesOn; rulesTog.textContent = rulesOn ? 'Rules: on' : 'Rules: off'; rulesTog.blur(); });
+tapBtn(rulesTog, () => { rulesOn = !rulesOn; rulesTog.textContent = rulesOn ? 'Rules: on' : 'Rules: off'; rulesTog.blur(); });
 function updateRulesBox(show) {
   const box = $('rulesBox');
   box.style.display = show ? 'block' : 'none';
@@ -6242,9 +6242,15 @@ function updateRulesBox(show) {
 }
 
 // ================= Start Game button (host / solo) =================
+// A button that works the moment your finger lifts (iOS can swallow the 'click' after other touches); click still works for mice / keyboards
+function tapBtn(el, fn) {
+  let at = 0;
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') return; e.stopPropagation(); at = performance.now(); fn(); });
+  el.addEventListener('click', () => { if (performance.now() - at > 600) fn(); });
+}
 const goBtn = document.getElementById('goBtn');
-goBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-goBtn.addEventListener('click', () => {
+tapBtn(goBtn, () => {
   initAudio();
   if (role === 'client') return;
   if (state !== 'ready') return;
@@ -6255,8 +6261,7 @@ goBtn.addEventListener('click', () => {
 
 // End Game (host / solo): leave the winner banner and go back to the rules + Start Game
 const endBtn = document.getElementById('endBtn');
-endBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-endBtn.addEventListener('click', () => {
+tapBtn(endBtn, () => {
   if (role === 'client' || state !== 'over') return;
   resetRound();
   endBtn.blur();
