@@ -470,12 +470,13 @@ const SNAP_RATE = 1 / 30, INPUT_RATE = 1 / 30;
 const INTERP_MS = 110;   // others are drawn this far in the past, between two received positions -> smooth
 // Bot skill = f(move speed, shots per second, aim accuracy, turn speed)
 const BOT_SKILLS = [
-  { name: 'Easy',   speed: 0.33, cooldown: 0.75, aim: 0.52, turn: 1.6, range: 14 },   // aim: how far off their shots can be (25% tighter than before)
-  { name: 'Normal', speed: 0.8,  cooldown: 0.55, aim: 0.35, turn: 2.4, range: 17 },
-  { name: 'Hard',   speed: 1.0,  cooldown: 0.22, aim: 0.12, turn: 3.2, range: 20 },
+  // cooldown: time between bot shots, next to yours (FIRE_COOLDOWN 0.22 s): Easy fires 30% slower, Normal a bit slower, Hard a bit faster
+  { name: 'Easy',   speed: 0.33, cooldown: 0.22 / 0.7, aim: 0.52, turn: 1.6, range: 14 },   // aim: how far off their shots can be (25% tighter than before)
+  { name: 'Normal', speed: 0.8,  cooldown: 0.22 / 0.9, aim: 0.35, turn: 2.4, range: 17 },
+  { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 08:10';
+const BUILD = '2026-12-28 20:35';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
