@@ -42,9 +42,11 @@
   #modePanel .mopt { padding: 8px 12px; border-top: 1px solid #DDE3EA; cursor: pointer; text-align: left; }
   #modePanel .mopt:first-child { border-top: 0; }
   #modePanel .mopt b { font-size: 15px; color: #1E2A38; }
-  #modePanel .mopt div { font-size: 13px; line-height: 1.35; color: #44505E; margin-top: 2px; }
+  #modePanel .mopt div { font-size: 13px; line-height: 1.35; color: #44505E; margin-top: 2px; display: none; }
+  #modePanel .mopt.cur div { display: block; }   /* only the picked one shows its rules: the others stay one line, easy to tap */
   #modePanel .mopt.cur { background: #E6F6F4; box-shadow: inset 4px 0 0 #2BB3A8; }
   #modePanel .mopt.no { opacity: 0.55; }
+  #modePanel .mhint { font-size: 12px; color: #6B7684; padding: 6px 12px 8px; border-top: 1px solid #DDE3EA; }
   #photoBtn { position: fixed; top: 8px; left: 108px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
     background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; }
   /* Photo mode: everything frozen; the HUD stays up, except the bits pinned to the old view (health bar, pointer arrows) */
@@ -503,7 +505,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 11:00';
+const BUILD = '2026-12-29 11:10';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -5483,20 +5485,25 @@ function syncModeBtn() {
   $('modeBtn').textContent = (o ? o.textContent : 'Game type') + ' ▾';
 }
 function closeModePanel() { $('modePanel').classList.remove('open'); $('modeBtn').classList.remove('open'); syncModeBtn(); }
+function fillModePanel() {
+  const sel = $('modeSel');
+  $('modePanel').innerHTML = [...sel.options].map((o) => `<div class="mopt${o.value === sel.value ? ' cur' : ''}${!modeAvailable(o.value, currentArenaData()) ? ' no' : ''}" data-v="${o.value}"><b>${o.textContent}${o.value === sel.value ? ' ✓' : ''}</b><div>${MODE_BLURB[o.value] ? MODE_BLURB[o.value]() : ''}${settings.teams ? ' <i>Teams: scores add up.</i>' : ''}</div></div>`).join('')
+    + '<div class="mhint">Tap a game type to pick it and see its rules. Tap ✓ (or the button) to close.</div>';
+}
 $('modeBtn').addEventListener('click', () => {
   const P = $('modePanel');
   if (P.classList.contains('open')) { closeModePanel(); return; }
-  const sel = $('modeSel');
-  P.innerHTML = [...sel.options].map((o) => `<div class="mopt${o.value === sel.value ? ' cur' : ''}${!modeAvailable(o.value, currentArenaData()) ? ' no' : ''}" data-v="${o.value}"><b>${o.textContent}</b><div>${MODE_BLURB[o.value] ? MODE_BLURB[o.value]() : ''}${settings.teams ? ' <i>Teams: scores add up.</i>' : ''}</div></div>`).join('');
+  fillModePanel();
   P.classList.add('open'); $('modeBtn').classList.add('open');
-  $('modeBtn').textContent = 'Game type ▴';
+  $('modeBtn').textContent = 'Close ▴';
 });
-$('modePanel').addEventListener('click', (e) => {
+$('modePanel').addEventListener('click', (e) => {   // tap a type: it's picked and its rules open (the list stays); tap the picked one again: close
   const row = e.target.closest('.mopt');
   if (!row) return;
   const sel = $('modeSel');
-  if (sel.value !== row.dataset.v) { sel.value = row.dataset.v; sel.dispatchEvent(new Event('change')); }
-  closeModePanel();
+  if (sel.value === row.dataset.v) { closeModePanel(); return; }
+  sel.value = row.dataset.v; sel.dispatchEvent(new Event('change'));
+  fillModePanel(); $('modeBtn').textContent = 'Close ▴';
 });
 syncModeBtn();
 $('arenaSel').addEventListener('change', (e) => {
