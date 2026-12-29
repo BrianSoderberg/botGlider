@@ -30,6 +30,21 @@
     font-weight: 600; font-size: 14px; cursor: pointer; }
   #leaveBtn { left: 8px; padding: 0 12px; font-size: 12px; }
   #helpBtn { left: 72px; width: 30px; }
+  #dnBtn { position: fixed; top: 8px; left: 144px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; z-index: 6; }
+  body.photo #dnBtn { visibility: hidden !important; }
+  /* lobby: game type picker that opens into a list with each type's rules */
+  #modeSel { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  #modeBtn { font-size: 15px; font-weight: 700; padding: 6px 12px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff; color: #1E2A38; cursor: pointer; min-width: 150px; text-align: left; }
+  #modeBtn.open { background: #FFC93C; }
+  #modePanel { display: none; margin: 4px 0 8px; border: 2px solid #1E2A38; border-radius: 12px; background: #fff; overflow: hidden; }
+  #modePanel.open { display: block; }
+  #modePanel .mopt { padding: 8px 12px; border-top: 1px solid #DDE3EA; cursor: pointer; text-align: left; }
+  #modePanel .mopt:first-child { border-top: 0; }
+  #modePanel .mopt b { font-size: 15px; color: #1E2A38; }
+  #modePanel .mopt div { font-size: 13px; line-height: 1.35; color: #44505E; margin-top: 2px; }
+  #modePanel .mopt.cur { background: #E6F6F4; box-shadow: inset 4px 0 0 #2BB3A8; }
+  #modePanel .mopt.no { opacity: 0.55; }
   #photoBtn { position: fixed; top: 8px; left: 108px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
     background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; }
   /* Photo mode: everything frozen; the HUD stays up, except the bits pinned to the old view (health bar, pointer arrows) */
@@ -325,6 +340,7 @@
 <div id="helpBtn">?</div>
 <div id="leaveBtn">Lobby</div>
 <div id="photoBtn" title="Photo mode: freeze and fly the camera (P)">📷</div>
+<div id="dnBtn" title="Day / night (everyone in the game sees it)">🌙</div>
 <div id="photoLayer"></div>
 <div id="photoBar"><span>📷 Drag: look · 2 fingers: twist to turn, drag to slide, pinch to fly</span><button id="photoExit">Done</button></div>
 <div id="score"></div>
@@ -385,13 +401,14 @@
       <div class="row" style="margin-top:0"><b style="font-size:15px">Open games</b><button id="refreshBtn" class="small">Refresh</button></div>
       <div id="gamesList"><div class="none">Looking for open games…</div></div>
     </div>
-    <div class="row"><b style="font-size:15px">Game type</b> <select id="modeSel">
+    <div class="row"><b style="font-size:15px">Game type</b> <button id="modeBtn" type="button">Elimination ▾</button><select id="modeSel" tabindex="-1" aria-hidden="true">
       <option value="elim" selected>Elimination</option>
       <option value="ffa">Free for all</option>
       <option value="knockoff">Knock-off</option>
       <option value="koth">King of the hill</option>
       <option value="ctf">Capture the flag</option>
     </select></div>
+    <div id="modePanel"></div>
     <div class="row">Arena <span style="display:flex;gap:6px;align-items:center;flex-shrink:0"><select id="arenaSel" style="min-width:130px"><option value="">Standard</option></select><button id="nightBtn" class="small" title="Day / night" aria-label="Day or night sky" style="font-size:18px;padding:2px 8px">🌙</button></span></div>
     <div id="mapRow" title="Look around this arena"><canvas id="arenaMap" width="600" height="264"></canvas><span class="hint">👁 Tap to look around</span></div>
     <div class="row">Teams (2 v 2) <button id="teamsTog" class="small">Off</button></div>
@@ -486,7 +503,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 10:00';
+const BUILD = '2026-12-29 11:00';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -5107,6 +5124,7 @@ function refreshHud() {
   hud.style.display = playing && helpOn ? 'block' : 'none';
   helpBtn.style.display = playing && !helpOn ? 'flex' : 'none';
   $('photoBtn').style.display = playing && !helpOn ? 'flex' : 'none';
+  $('dnBtn').style.display = playing && !helpOn && role !== 'client' ? 'flex' : 'none';   // the host (or solo) picks day / night
   document.body.classList.toggle('autofire', autoOn());
   $('leaveBtn').style.display = playing && !B.testing ? 'flex' : 'none';
   $('score').style.display = playing ? 'flex' : 'none';
@@ -5326,7 +5344,8 @@ async function loadBuiltinArenas() {
   if (state === 'menu' && !B.on) previewArena();
 }
 // Day / night button next to the arena: starts at what the arena was saved with, tap to switch for this game
-function syncNightBtn() { $('nightBtn').textContent = isNight ? '🌙' : '☀️'; }
+function syncNightBtn() { $('nightBtn').textContent = $('dnBtn').textContent = isNight ? '🌙' : '☀️'; }
+tapBtn($('dnBtn'), () => { if (role === 'client') return; nightPick = !isNight; setNight(nightPick, arena.data); syncNightBtn(); });   // in a game: clients follow the host's pick
 $('nightBtn').addEventListener('click', () => { nightPick = !isNight; setNight(nightPick, arena.data); syncNightBtn(); });
 // ---------- Arena map in the menu (top-down), and a "peek": tap it to fly around the arena in 3D ----------
 function drawArenaMap(data) {
@@ -5431,6 +5450,7 @@ function refreshModeUi() {
     o.textContent = ok ? names[o.value] : `${names[o.value]} (${o.value === 'koth' ? 'no hills' : 'no flags'} in arena)`;
   }
   sel.value = settings.mode;
+  if (typeof syncModeBtn === 'function') syncModeBtn();
   // this arena can't run the chosen game: say so, and don't start until one of them is changed
   const bad = !modeAvailable(settings.mode, data);
   const desc = $('modeDesc');
@@ -5448,8 +5468,37 @@ function refreshModeUi() {
 $('teamsTog').addEventListener('click', () => { settings.teams = !settings.teams; refreshModeUi(); });
 $('modeSel').addEventListener('change', (e) => {
   settings.mode = e.target.value;
-  previewArena();
+  previewArena(); syncModeBtn();
 });
+// Game type: a button that opens into the list of types, each with its rules; pick one and it closes
+const MODE_BLURB = {
+  elim: () => `Shoot to drain health. Everyone has ${settings.lives} lives (set below). <b>Last one standing wins.</b>`,
+  ffa: () => `Unlimited respawns. Every knock-out is a kill for whoever hit them. <b>First to ${killTarget} kills wins.</b>`,
+  knockoff: () => `Shots <b>push</b> instead of hurt. Knock others off the edge or into holes (${settings.lives} lives). <b>Last one standing wins.</b>`,
+  koth: () => `Stand on the gold <b>HILL</b> to rack up time; it moves around. <b>Most hill time in 3 min wins.</b>`,
+  ctf: () => `Find the flag in your color and carry it home to your spawn pad. Knocked out while carrying it: it drops there. <b>First to ${capTarget} capture${capTarget > 1 ? 's' : ''} wins.</b>`,
+};
+function syncModeBtn() {
+  const sel = $('modeSel'), o = sel.options[sel.selectedIndex];
+  $('modeBtn').textContent = (o ? o.textContent : 'Game type') + ' ▾';
+}
+function closeModePanel() { $('modePanel').classList.remove('open'); $('modeBtn').classList.remove('open'); syncModeBtn(); }
+$('modeBtn').addEventListener('click', () => {
+  const P = $('modePanel');
+  if (P.classList.contains('open')) { closeModePanel(); return; }
+  const sel = $('modeSel');
+  P.innerHTML = [...sel.options].map((o) => `<div class="mopt${o.value === sel.value ? ' cur' : ''}${!modeAvailable(o.value, currentArenaData()) ? ' no' : ''}" data-v="${o.value}"><b>${o.textContent}</b><div>${MODE_BLURB[o.value] ? MODE_BLURB[o.value]() : ''}${settings.teams ? ' <i>Teams: scores add up.</i>' : ''}</div></div>`).join('');
+  P.classList.add('open'); $('modeBtn').classList.add('open');
+  $('modeBtn').textContent = 'Game type ▴';
+});
+$('modePanel').addEventListener('click', (e) => {
+  const row = e.target.closest('.mopt');
+  if (!row) return;
+  const sel = $('modeSel');
+  if (sel.value !== row.dataset.v) { sel.value = row.dataset.v; sel.dispatchEvent(new Event('change')); }
+  closeModePanel();
+});
+syncModeBtn();
 $('arenaSel').addEventListener('change', (e) => {
   settings.arena = e.target.value;
   nightPick = null;   // each arena starts at its own day/night setting
@@ -5552,7 +5601,7 @@ function updateScoreUi(dt) {
   const sb = el.style.display !== 'none' && el.innerHTML ? Math.max(el.getBoundingClientRect().bottom, teams.on && elB.innerHTML ? elB.getBoundingClientRect().bottom : 0) + 6 : 8;
   if (Math.abs((updateScoreUi.btnTop || 0) - sb) > 0.5) {
     updateScoreUi.btnTop = sb;
-    $('leaveBtn').style.top = $('helpBtn').style.top = $('photoBtn').style.top = sb + 'px';
+    $('leaveBtn').style.top = $('helpBtn').style.top = $('photoBtn').style.top = $('dnBtn').style.top = sb + 'px';
   }
   const b = $('banner');
   if (state === 'ready') {   // the rules dialog is up instead
