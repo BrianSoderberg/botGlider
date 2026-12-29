@@ -275,7 +275,14 @@
   #bTools { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   #builder button, #builder select, #bName { height: 36px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff;
     color: #1E2A38; font-size: 14px; font-weight: 600; padding: 0 10px; }
-  #builder button#bAdd.on { background: #FFC93C; }
+  #builder button#bAdd.on, #builder button#bDeform.on { background: #FFC93C; }
+  #bDeformBar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 112px; display: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+    background: rgba(255,255,255,0.95); padding: 8px 10px; border-radius: 12px; border: 2px solid #1E2A38; max-width: 94vw; box-sizing: border-box; }
+  @media (min-width: 700px) { #bDeformBar { bottom: 64px; } }
+  #bDeformBar.show { display: flex; }
+  #builder #bDeformBar button.on { background: #2BB3A8; color: #fff; border-color: #2BB3A8; }
+  #bDeformBar label { font-size: 14px; font-weight: 700; color: #1E2A38; display: flex; align-items: center; gap: 6px; }
+  #bDfR { width: 120px; }
   #builder button.go { background: #2BB3A8; color: #fff; border-color: #2BB3A8; }
   #bName { width: 150px; font-weight: 500; }
   #bColors { position: absolute; left: 50%; transform: translateX(-50%); bottom: 112px; display: none; flex-wrap: wrap;
@@ -413,8 +420,10 @@
   <div id="bTools">
     <button data-t="up">▲ Raise</button><button data-t="down">▼ Lower</button><button data-t="ramp">Ramp</button>
     <button data-t="flat">Flatten</button><button data-t="hole">Hole / Floor</button><button data-t="clear">Clear selection</button><button id="bAdd" title="Keep what's selected and add to it (same as holding Ctrl)">+ Add</button>
-    <button data-t="color">Color</button><button data-t="wood" title="Wooden squares break after enough hits and leave a hole">🪵 Wood</button><button data-t="pickup">Placement</button>
+    <button data-t="color">Color</button><button data-t="wood" title="Wooden squares break after enough hits and leave a hole">🪵 Wood</button><button data-t="pickup">Placement</button><button id="bDeform" title="Smooth hills and dips: drag on the ground to shape it">⛰ Deform</button>
   </div>
+  <div id="bDeformBar"><button id="bDfUp" class="on">▲ Raise</button><button id="bDfDown">▼ Lower</button><button id="bDfSmooth" title="Even out bumps">≈ Smooth</button>
+    <label>Size <input id="bDfR" type="range" min="2" max="12" step="0.5" value="5"> <span id="bDfRv">5 m</span></label></div>
   <div id="bColors"></div>
   <div id="bGhost"></div>
   <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Homing bees" aria-label="Homing bees">🐝</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
@@ -476,7 +485,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 20:40';
+const BUILD = '2026-12-28 22:00';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -708,7 +717,7 @@ const cellOf = (x, z) => [Math.floor((x + GRID_HALF) / GRID_CELL), Math.floor((z
 function blankArenaData(name) {
   const h = new Array(GRID_N * GRID_N).fill(HOLE), o = (GRID_N - OLD_GRID_N) / 2;   // a 20 x 20 floor in the middle, empty squares around it
   for (let j = 0; j < OLD_GRID_N; j++) for (let i = 0; i < OLD_GRID_N; i++) h[(j + o) * GRID_N + i + o] = 0;
-  return { v: 2, name: name || 'My Arena', h, ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [], wood: {} };
+  return { v: 2, name: name || 'My Arena', h, ramps: {}, colors: {}, pickups: {}, spawns: null, hills: [], flags: [null, null, null, null], night: true, shapes: [], wood: {}, terrain: {} };
 }
 // ramp = { d: 0 +x | 1 -x | 2 +z | 3 -z (direction it rises toward), a: level at low edge, b: level at high edge }
 function cornerLevels(data, i, j) {   // [x0z0, x1z0, x1z1, x0z1]
@@ -736,7 +745,7 @@ function rampGrad(data, x, z) {   // [dh/dx, dh/dz] of the ramp under (x, z)
   const k = LEVEL_M / GRID_CELL;
   return [((c1 - c0) * (1 - w) + (c2 - c3) * w) * k, ((c3 - c0) * (1 - u) + (c2 - c1) * u) * k];
 }
-const cellBaseY = (data, i, j) => { const c = cornerLevels(data, i, j); return (c[0] + c[1] + c[2] + c[3]) / 4 * LEVEL_M; };
+const cellBaseY = (data, i, j) => { const c = cornerLevels(data, i, j); return (c[0] + c[1] + c[2] + c[3]) / 4 * LEVEL_M + terrCenter(data, i, j); };
 const isFlatCell = (data, i, j) => i >= 0 && j >= 0 && i < GRID_N && j < GRID_N && !data.ramps[cellIdx(i, j)] && data.h[cellIdx(i, j)] !== HOLE;
 function levelColor(base, level) {
   const c = new THREE.Color(base);
@@ -748,13 +757,165 @@ function terrainBottom(data) {
   let m = 0;
   for (const v of data.h) if (v !== HOLE && v < m) m = v;
   for (const r of Object.values(data.ramps || {})) m = Math.min(m, r.a, r.b);
-  return Math.min(TERRAIN_BOTTOM, m * LEVEL_M - 1);
+  let dig = 0; for (const v of Object.values(data.terrain || {})) if (v < dig) dig = v;   // dips made with the Deform brush
+  return Math.min(TERRAIN_BOTTOM, m * LEVEL_M + dig - 1);
 }
 function terrainTop(data) {
   let m = 0;
   for (const v of data.h) if (v !== HOLE && v > m) m = v;
   for (const r of Object.values(data.ramps || {})) m = Math.max(m, r.a, r.b);
-  return m * LEVEL_M;
+  let hill = 0; for (const v of Object.values(data.terrain || {})) if (v > hill) hill = v;
+  return m * LEVEL_M + hill;
+}
+
+// ================= Smooth terrain: hills and dips made with the builder's Deform brush =================
+// A height offset on a 0.5 m lattice over the whole grid (data.terrain: { latticeIndex: metres }, only the ones
+// that aren't 0), added on top of each square's own level. It only shows on plain floor squares: holes cut
+// right through a hill, and ramps and wood stay as they are. Squares with any hill or dip in them are drawn as
+// one smooth mesh (coloured by height), walked on exactly (like ramps), and shot / bounced / seen through as
+// solid below the surface.
+const TS = 0.5, TSUB = Math.round(GRID_CELL / TS), TL = GRID_N * TSUB + 1, T_MIN = -4, T_MAX = 8;
+const terrEligible = (data, k) => data.h[k] !== HOLE && !data.ramps[k] && !(data.wood && data.wood[k]);
+function terrLattice(data) {   // Float32Array TL x TL, or null if flat
+  const t = data && data.terrain;
+  if (!t) return null;
+  let any = false;
+  const a = new Float32Array(TL * TL);
+  for (const [k, v] of Object.entries(t)) { const i = +k; if (i >= 0 && i < TL * TL && v) { a[i] = v; any = true; } }
+  return any ? a : null;
+}
+function terrCellsOf(data, lat) {   // squares with a hill or dip in them (that can have one)
+  const out = [];
+  if (!lat) return out;
+  for (let j = 0; j < GRID_N; j++) for (let i = 0; i < GRID_N; i++) {
+    const k = cellIdx(i, j);
+    if (!terrEligible(data, k)) continue;
+    let any = false;
+    for (let b = 0; b <= TSUB && !any; b++) for (let a = 0; a <= TSUB; a++) if (Math.abs(lat[(j * TSUB + b) * TL + i * TSUB + a]) > 0.004) { any = true; break; }
+    if (any) out.push(k);
+  }
+  return out;
+}
+function terrCenter(data, i, j) {   // hill height at a square's middle (for things standing there: pickups, flags, spawns)
+  const t = data && data.terrain;
+  if (!t || i < 0 || j < 0 || i >= GRID_N || j >= GRID_N || !terrEligible(data, cellIdx(i, j))) return 0;
+  return +t[(j * TSUB + TSUB / 2) * TL + i * TSUB + TSUB / 2] || 0;
+}
+const latOut = [0, 0, 0];
+function latSample(lat, x, z) {   // [offset, d/dx, d/dz] (bilinear)
+  let u = (x + GRID_HALF) / TS, w = (z + GRID_HALF) / TS;
+  u = Math.max(0, Math.min(TL - 1.0001, u)); w = Math.max(0, Math.min(TL - 1.0001, w));
+  const a = Math.floor(u), b = Math.floor(w), fu = u - a, fw = w - b, k = b * TL + a;
+  const h00 = lat[k], h10 = lat[k + 1], h01 = lat[k + TL], h11 = lat[k + TL + 1];
+  latOut[0] = (h00 * (1 - fu) + h10 * fu) * (1 - fw) + (h01 * (1 - fu) + h11 * fu) * fw;
+  latOut[1] = ((h10 - h00) * (1 - fw) + (h11 - h01) * fw) / TS;
+  latOut[2] = ((h01 - h00) * (1 - fu) + (h11 - h10) * fu) / TS;
+  return latOut;
+}
+// In a game: the surface over a terrain square, [height, dh/dx, dh/dz], or null (not a terrain square)
+const terrOut = [0, 0, 0];
+function terrAt(x, z) {
+  const T = arena.terr;
+  if (!T) return null;
+  const [i, j] = cellOf(x, z);
+  if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return null;
+  const k = cellIdx(i, j);
+  if (!T.cells[k] || arena.data.h[k] === HOLE) return null;
+  const o = latSample(T.lat, x, z);
+  terrOut[0] = arena.data.h[k] * LEVEL_M + o[0]; terrOut[1] = o[1]; terrOut[2] = o[2];
+  return terrOut;
+}
+// A segment dips under a hill somewhere (sampled every 0.4 m)
+function terrBlocks(a, b) {
+  if (!arena.terr) return false;
+  const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), n = Math.max(2, Math.ceil(len / 0.4));
+  for (let s = 1; s < n; s++) {
+    const t = s / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+    const th = terrAt(x, z);
+    if (th && a.y + (b.y - a.y) * t < th[0] - 0.03) return true;
+  }
+  return false;
+}
+function terrEnterT(a, b) {   // first point (0..1) where a->b goes under a hill, or -1
+  if (!arena.terr) return -1;
+  const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), n = Math.max(2, Math.ceil(len / 0.3));
+  for (let s = 1; s <= n; s++) {
+    const t = s / n, th = terrAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t);
+    if (th && a.y + (b.y - a.y) * t < th[0] + 0.25) return (s - 1) / n;
+  }
+  return -1;
+}
+// The smooth mesh: each terrain square as a 4 x 4 patch, coloured by height (higher = lighter, lower = deeper),
+// plus side walls where it stands above what's next to it
+function terrMeshGeometry(data, lat, cells, baseColor) {
+  const pos = [], nor = [], col = [], B = terrainBottom(data), set = new Set(cells);
+  const c = new THREE.Color();
+  const V = (a, b) => lat[b * TL + a];
+  const nrm = (a, b) => {   // smooth normal at a lattice point
+    const a0 = Math.max(0, a - 1), a1 = Math.min(TL - 1, a + 1), b0 = Math.max(0, b - 1), b1 = Math.min(TL - 1, b + 1);
+    const gx = (V(a1, b) - V(a0, b)) / ((a1 - a0) * TS), gz = (V(a, b1) - V(a, b0)) / ((b1 - b0) * TS), l = Math.hypot(gx, 1, gz);
+    return [-gx / l, 1 / l, -gz / l];
+  };
+  // colour by height: the square's own colour, a touch warmer and lighter going up a hill, deeper and cooler down a dip
+  const colAt = (k, y, off) => {
+    const custom = data.colors && data.colors[k];
+    if (custom) c.set(custom); else c.copy(levelColor(baseColor, data.h[k]));
+    const hsl = c.getHSL({});
+    const sat = hsl.s < 0.08 ? 0.08 : hsl.s;   // (very pale floors get a hint of colour so the shading shows)
+    if (off >= 0) c.setHSL(hsl.h - Math.min(0.04, off * 0.008), Math.min(1, sat + off * 0.03), Math.min(0.94, hsl.l + Math.min(0.14, off * 0.03)) - (hsl.l > 0.85 ? off * 0.035 : 0));
+    else c.setHSL(hsl.h - off * 0.012, Math.min(1, sat - off * 0.05), Math.max(0.12, hsl.l + Math.max(-0.3, off * 0.08)));
+    return c;
+  };
+  const push = (p, n, cl) => { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); col.push(cl.r, cl.g, cl.b); };
+  const nbTop = (ni, nj, x, z) => {   // what's next door along an edge: its top, or the bottom (hole, wood, off the grid)
+    if (ni < 0 || nj < 0 || ni >= GRID_N || nj >= GRID_N) return B;
+    const k = cellIdx(ni, nj);
+    if (data.h[k] === HOLE && !data.ramps[k]) return B;
+    if (data.wood && data.wood[k]) return B;   // (it can break)
+    if (data.ramps[k]) return rampSurface(data, x, z) ?? B;
+    return data.h[k] * LEVEL_M + (set.has(k) ? latSample(lat, x, z)[0] : 0);
+  };
+  for (const k of cells) {
+    const i = k % GRID_N, j = Math.floor(k / GRID_N), L = data.h[k] * LEVEL_M, a0 = i * TSUB, b0 = j * TSUB;
+    const P = (a, b) => [-GRID_HALF + a * TS, L + V(a, b), -GRID_HALF + b * TS];
+    for (let b = b0; b < b0 + TSUB; b++) for (let a = a0; a < a0 + TSUB; a++) {
+      const q = [[a, b], [a, b + 1], [a + 1, b + 1], [a + 1, b]];   // wound to face up
+      for (const t of [0, 1, 2, 0, 2, 3]) { const [qa, qb] = q[t], p = P(qa, qb); push(p, nrm(qa, qb), colAt(k, p[1], V(qa, qb))); }
+    }
+    // side walls (outward normal), only where this patch stands above its neighbour
+    const sideCol = colAt(k, L, 0).clone().multiplyScalar(0.8);
+    const edge = (ni, nj, pts, n) => {
+      for (let t = 0; t < pts.length - 1; t++) {
+        const [pa, pb] = [P(...pts[t]), P(...pts[t + 1])];
+        const la = Math.max(B, Math.min(pa[1], nbTop(ni, nj, pa[0], pa[2]))), lb = Math.max(B, Math.min(pb[1], nbTop(ni, nj, pb[0], pb[2])));
+        if (pa[1] - la < 0.002 && pb[1] - lb < 0.002) continue;
+        const quad = [[pa[0], la, pa[2]], [pb[0], lb, pb[2]], [pb[0], pb[1], pb[2]], [pa[0], pa[1], pa[2]]];
+        // wind to face along n
+        const e1x = quad[2][0] - quad[0][0], e1y = quad[2][1] - quad[0][1], e1z = quad[2][2] - quad[0][2];
+        const e2x = quad[3][0] - quad[1][0], e2y = quad[3][1] - quad[1][1], e2z = quad[3][2] - quad[1][2];
+        const cx = e1y * e2z - e1z * e2y, cz = e1x * e2y - e1y * e2x;
+        const order = cx * n[0] + cz * n[2] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        for (const o of order) push(quad[o], n, sideCol);
+      }
+    };
+    const row = (fixedB, from, to) => { const o = []; for (let a = from; a <= to; a++) o.push([a, fixedB]); return o; };
+    const colm = (fixedA, from, to) => { const o = []; for (let b = from; b <= to; b++) o.push([fixedA, b]); return o; };
+    edge(i, j - 1, row(b0, a0, a0 + TSUB), [0, 0, -1]);
+    edge(i, j + 1, row(b0 + TSUB, a0, a0 + TSUB), [0, 0, 1]);
+    edge(i - 1, j, colm(a0, b0, b0 + TSUB), [-1, 0, 0]);
+    edge(i + 1, j, colm(a0 + TSUB, b0, b0 + TSUB), [1, 0, 0]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+function terrCellMin(lat, k) {   // lowest offset in a square (its collision box tops out there; the exact surface rides on top)
+  const i = k % GRID_N, j = Math.floor(k / GRID_N);
+  let m = Infinity;
+  for (let b = 0; b <= TSUB; b++) for (let a = 0; a <= TSUB; a++) m = Math.min(m, lat[(j * TSUB + b) * TL + i * TSUB + a]);
+  return m;
 }
 
 // ================= Polygon helpers (angled corners) =================
@@ -1032,6 +1193,7 @@ function regionSolids(data, R) {
 // The sloped surface under (x, z), if any: [height, dh/dx, dh/dz] (ramps, and sloped shapes)
 function slopeAt(x, z) {
   if (!arena.custom) return null;
+  if (arena.terr) { const t = terrAt(x, z); if (t) return t; }   // smooth hills
   if (arena.regions) {
     const pc = regionAt(arena.regions, x, z);
     if (!pc || pc.surf.hole || (!pc.surf.gx && !pc.surf.gz)) return null;
@@ -1193,6 +1355,7 @@ function surfaceY(x, z) {   // floor height under a point (custom arenas), 0 oth
   if (!arena.custom) return 0;
   const [i, j] = cellOf(x, z);
   if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return 0;
+  { const t = terrAt(x, z); if (t) return t[0]; }   // on a hill
   if (arena.regions) {
     const pc = regionAt(arena.regions, x, z);
     if (pc && !pc.surf.hole) return surfY(pc.surf, x, z);
@@ -1202,7 +1365,7 @@ function surfaceY(x, z) {   // floor height under a point (custom arenas), 0 oth
   return Math.max(...lv) * LEVEL_M;
 }
 function arenaHash(data) {
-  const str = JSON.stringify([data.h, data.ramps, data.colors || {}, data.spawns, data.pickups || {}, data.hills || [], data.flags || [], !!data.night, data.shapes || [], data.wood || {}]);
+  const str = JSON.stringify([data.h, data.ramps, data.colors || {}, data.spawns, data.pickups || {}, data.hills || [], data.flags || [], !!data.night, data.shapes || [], data.wood || {}].concat(data.terrain && Object.keys(data.terrain).length ? [data.terrain] : []));
   let h = 2166136261;
   for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
@@ -1245,6 +1408,10 @@ function sanitizeArena(d) {   // never trust stored / received arena data blindl
     if (Number.isInteger(idx) && idx >= 0 && idx < GRID_N * GRID_N && out.h[idx] !== HOLE && !out.ramps[idx]) out.wood[idx] = 1;
   }
   if (Array.isArray(d.flags)) for (let k = 0; k < 4; k++) out.flags[k] = d.flags[k] != null && okCell(+d.flags[k]) ? +d.flags[k] : null;
+  if (d.terrain && typeof d.terrain === 'object') for (const [k, v] of Object.entries(d.terrain)) {   // smooth hills (Deform brush)
+    const idx = +k, h = Math.round(Math.max(T_MIN, Math.min(T_MAX, +v || 0)) * 100) / 100;
+    if (Number.isInteger(idx) && idx >= 0 && idx < TL * TL && h) out.terrain[idx] = h;
+  }
   out.spawns = Array.isArray(d.spawns) && d.spawns.length === 4 ? d.spawns.map((p) => [Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[0] || 0)), Math.max(1 - GRID_HALF, Math.min(GRID_HALF - 1, +p[1] || 0))]) : null;
   if (!spawnsValid(out)) out.spawns = generateSpawns(out);
   out.id = out.name + '#' + arenaHash(out);
@@ -1367,8 +1534,10 @@ function buildArena(mode, data = null) {
   for (const o of arena.objs) scene.remove(o);
   for (const sd of arena.solids) { const k = solids.indexOf(sd); if (k >= 0) solids.splice(k, 1); }
   arena.objs = []; arena.solids = [];
-  arena.regions = null;
-  if (data) { const R = buildRegions(withoutWood(data, woodCells(data))); if (R.cut) arena.regions = R; }   // angled corners split squares into pieces
+  arena.regions = null; arena.terr = null;
+  const tLat = data ? terrLattice(data) : null, tCells = tLat ? terrCellsOf(data, tLat) : [];   // smooth hills: drawn and solid on their own
+  if (tCells.length) { const m = new Uint8Array(GRID_N * GRID_N); for (const k of tCells) m[k] = 1; arena.terr = { lat: tLat, cells: m, list: tCells }; }
+  if (data) { const R = buildRegions(withoutWood(data, woodCells(data).concat(tCells))); if (R.cut) arena.regions = R; }   // angled corners split squares into pieces
   arena.mode = mode;
   setNight(nightPick ?? (data ? data.night !== false : true), data);   // the arena's own setting (night by default), unless picked in the menu
   arena.custom = !!data; arena.fence = null;
@@ -1388,11 +1557,22 @@ function buildArena(mode, data = null) {
   }
   const [ca, cb] = MODE_FLOOR[mode] || MODE_FLOOR.elim;
   if (data) {
-    const ground = withoutWood(data, wc);   // wooden squares are drawn and made solid on their own (they can break)
+    const ground = withoutWood(data, wc.concat(tCells));   // wooden squares (they can break) and hilly ones are drawn and made solid on their own
     const mesh = new THREE.Mesh(terrainGeometry(ground, ca), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
     mesh.receiveShadow = true; mesh.castShadow = true;
     scene.add(mesh); arena.objs.push(mesh);
     arena.solids.push(...(arena.regions ? regionSolids(ground, arena.regions) : terrainSolids(ground)));
+    if (tCells.length) {   // hills: one smooth mesh; each square a box up to its lowest point, the exact surface on top (terrAt)
+      const hm = new THREE.Mesh(terrMeshGeometry(data, tLat, tCells, ca), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
+      hm.receiveShadow = true; hm.castShadow = true;
+      scene.add(hm); arena.objs.push(hm);
+      const TB = terrainBottom(data);
+      for (const k of tCells) {
+        const top = data.h[k] * LEVEL_M + terrCellMin(tLat, k);
+        const sd = plainSolid(cellX(k % GRID_N), cellZ(Math.floor(k / GRID_N)), GRID_CELL, GRID_CELL, TB, top - TB);
+        sd.terr = true; arena.solids.push(sd);
+      }
+    }
     if (wc.length) buildWood(data, terrainBottom(data));
     // The edge still stops you (enforced in stepPlayer), but no wall is drawn: a waist-high rail shows the edge
     if (mode !== 'knockoff') addEdgeRail(data);
@@ -2039,7 +2219,7 @@ function segmentEnterT(a, b, s) {
 }
 function hasLineOfSight(a, b) {
   for (const s of solids) if (s.h > 0.05 && segmentHitsBox(a, b, s)) return false;
-  return true;
+  return !terrBlocks(a, b);   // (over / round hills)
 }
 
 function makePlayer(slot, isBot) {
@@ -3071,7 +3251,8 @@ function groundAt(x, z, y) {
   for (const s of solids) {
     if (footIn(s, x, z) && s.max.y <= y + 0.5 && s.max.y > y - 2.5) return true;
   }
-  return false;
+  const t = terrAt(x, z);
+  return !!t && t[0] <= y + 0.5 && t[0] > y - 2.5;
 }
 
 // Highest floor under (x, z) at or below height y (-Infinity over a hole / off the edge)
@@ -3153,8 +3334,17 @@ function stepPlayer(pl, dt) {
     if (v.y <= 0 && prevY >= s.max.y - 0.3) { p.y = s.max.y; v.y = 0; pl.grounded = true; pl.ground = s; }
     else if (v.y > 0 && prevY + PLAYER_H <= s.min.y + 0.05) { p.y = s.min.y - PLAYER_H - E; v.y = 0; }
   }
+  const hx0 = p.x, hz0 = p.z;
   moveHorizontal(pl, 'x', v.x * dt);
   moveHorizontal(pl, 'z', v.z * dt);
+  if (arena.terr) {   // hills: a slope steeper than about 50° (or a hillside you run into in the air) stops you like a wall
+    const steep = (x, z) => { const t = terrAt(x, z); if (!t) return false; const rise = t[0] - p.y; return rise > 0.05 && rise > Math.hypot(x - hx0, z - hz0) * 1.25 + 0.03; };
+    if (steep(p.x, p.z)) {
+      if (!steep(p.x, hz0)) { p.z = hz0; v.z = 0; }        // slide along it
+      else if (!steep(hx0, p.z)) { p.x = hx0; v.x = 0; }
+      else { p.x = hx0; p.z = hz0; v.x = 0; v.z = 0; }
+    }
+  }
   if (arena.custom) {   // ramps: stand exactly on the sloped surface (no steps)
     const sl = slopeAt(p.x, p.z), h = sl ? sl[0] : null;
     if (h != null && p.y > h - 0.9 && (p.y <= h + 0.02 || (wasGrounded && v.y <= 0 && p.y < h + 0.4))) {
@@ -3249,7 +3439,7 @@ function navTick(budget) {   // host: refresh the grid a slice at a time
     }
     nav.near[k] = near;
   }
-  nav.ready = true;
+  nav.ready = true; nav.gen = (nav.gen || 0) + 1;
   nav.again = performance.now() + 3000;
 }
 function navNearest(k, r = 4) {   // closest walkable square to k
@@ -3718,8 +3908,10 @@ function aimLaserMesh(m, pos, dir) {   // a bee: faces where it's flying, wings 
 }
 const lzLook = new THREE.Vector3();
 function aimMissile(m, pos, dir) { m.position.copy(pos); lzLook.copy(pos).add(dir); m.lookAt(lzLook); }   // the rocket sits right at its spot
+const TERR_SOLID = { terr: true, h: 1, min: new THREE.Vector3(), max: new THREE.Vector3() };   // "inside a hill"
 function solidAt(v) {
   for (const s of solids) if (v.y > s.min.y && v.y < s.max.y && footIn(s, v.x, v.z)) return s;
+  if (arena.terr) { const t = terrAt(v.x, v.z); if (t && v.y < t[0] && v.y > t[0] - 30) return TERR_SOLID; }
   return null;
 }
 function insideSolid(v) { return !!solidAt(v); }
@@ -3850,12 +4042,21 @@ function updateGrenades(dt) {
     const fl = floorBelow(p.x, p.z, Math.max(oy, p.y) + 0.05);
     if (Number.isFinite(fl) && p.y - GREN_BALL < fl && oy - GREN_BALL >= fl - 0.25) {
       p.y = fl + GREN_BALL;
-      if (v.y < -1.2) { v.y = -v.y * GREN_BOUNCE; v.x *= GREN_SKID; v.z *= GREN_SKID; }   // bounce
+      const ht = terrAt(p.x, p.z);
+      if (ht && v.y < -1.2) {   // a hillside: bounce off it at its angle
+        const l = Math.hypot(ht[1], 1, ht[2]), nx = -ht[1] / l, ny = 1 / l, nz = -ht[2] / l, vn = v.x * nx + v.y * ny + v.z * nz;
+        if (vn < 0) { v.x -= (1 + GREN_BOUNCE) * vn * nx; v.y -= (1 + GREN_BOUNCE) * vn * ny; v.z -= (1 + GREN_BOUNCE) * vn * nz; v.x *= GREN_SKID; v.z *= GREN_SKID; }
+      }
+      else if (v.y < -1.2) { v.y = -v.y * GREN_BOUNCE; v.x *= GREN_SKID; v.z *= GREN_SKID; }   // bounce
       else v.y = 0;                                                                         // rolling
       g.landAt ??= matchTime;
     }
     const onGround = Number.isFinite(fl) && p.y - GREN_BALL - fl < 0.02 && v.y === 0;
-    if (onGround) { const k = Math.exp(-GREN_ROLL_DRAG * dt); v.x *= k; v.z *= k; }
+    if (onGround) {
+      const k = Math.exp(-GREN_ROLL_DRAG * dt); v.x *= k; v.z *= k;
+      const ht = terrAt(p.x, p.z);
+      if (ht) { v.x -= ht[1] * GRAVITY * 0.55 * dt; v.z -= ht[2] * GRAVITY * 0.55 * dt; }   // rolls downhill
+    }
     // spin as it rolls / tumbles
     const sp = Math.hypot(v.x, v.z);
     if (sp > 0.05 && g.landAt != null) { g.mesh.rotation.y = Math.atan2(v.x, v.z); g.mesh.rotation.x += sp * dt / GREN_BALL; }   // no spin in the air, only once it bounces
@@ -4138,13 +4339,21 @@ function beeHiddenTarget(pl) {
 // same person at about the same height; refreshed a few times a second as they move.
 const beeMaps = new Map();
 let beeQ = new Int32Array(NAV_ALLOC);
-const beeOpen = (k, fh) => !(nav.h[k] > fh - 0.75);   // (NaN = hole: open)
+// the top of what's in each square (the bot grid leaves squares right by an angled corner blank: look those up)
+let beeTop = new Float32Array(NAV_ALLOC), beeTopKey = '';
+function beeTops() {
+  if (beeTopKey === nav.key + ':' + nav.gen) return;
+  beeTopKey = nav.key + ':' + nav.gen;
+  for (let k = 0; k < NAV_COUNT; k++) beeTop[k] = navOk(k) ? nav.h[k] : floorBelow(navCx(k), navCz(k), 200);
+}
+const beeOpen = (k, fh) => !(beeTop[k] > fh - 0.75);   // (a hole: -Infinity, open)
 function beeMap(tgt, fh) {
   const key = tgt.slot * 1000 + Math.round(fh * 2);
   let M = beeMaps.get(key);
   if (M && matchTime - M.at < 0.3 && M.key === nav.key) return M.d;
   if (!M) { M = { d: new Float32Array(NAV_ALLOC) }; beeMaps.set(key, M); }
   M.at = matchTime; M.key = nav.key;
+  beeTops();
   const d = M.d; d.fill(1e9);
   const g = navCell(tgt.pos.x, tgt.pos.z);
   if (g < 0) return d;
@@ -4175,8 +4384,8 @@ function stepLaser(s, dt) {   // (the bee's step; returns true when it's done)
   }
   if (tgt) {
     bzTp.set(tgt.pos.x, tgt.pos.y + 0.9, tgt.pos.z);
-    if (matchTime - s.losAt > 0.1) { s.losAt = matchTime; s.los = hasLineOfSight(s.pos, bzTp); }
-    if (s.los || matchTime - s.born < 0.15) bzTo.copy(bzTp).sub(s.pos);   // in sight: straight at them
+    if (matchTime - s.losAt > 0.1 || s.losAt < 0) { s.losAt = matchTime; s.los = hasLineOfSight(s.pos, bzTp); }
+    if (s.los) bzTo.copy(bzTp).sub(s.pos);   // in sight: straight at them
     else {   // round the wall: step to the neighbouring square that's closest to them (by the bees' map)
       const fh = Math.max(tgt.pos.y + 0.9, Math.min(s.pos.y, tgt.pos.y + 2.5));
       const d = beeMap(tgt, fh), k = navCell(s.pos.x, s.pos.z);
@@ -4199,7 +4408,8 @@ function stepLaser(s, dt) {   // (the bee's step; returns true when it's done)
   // steer: quick turns, a little wobble, never quite straight
   const w = Math.sin((matchTime - s.born) * 11 + s.id) * 0.18;
   bzTo.normalize(); bzTo.x += -bzTo.z * w; bzTo.z += bzTo.x * w; bzTo.normalize().multiplyScalar(BEE_SPEED);
-  s.vel.lerp(bzTo, Math.min(1, dt * (tgt ? 6 : 2)));
+  if (tgt && !s.los) bzTo.multiplyScalar(0.7);   // finding the way round: a bit slower, so it makes the corners
+  s.vel.lerp(bzTo, Math.min(1, dt * (tgt ? (s.los ? 6 : 10) : 2)));
   const N = 3, h = dt / N;
   for (let n = 0; n < N; n++) {
     s.pos.addScaledVector(s.vel, h);
@@ -6041,6 +6251,7 @@ function render(dt, alpha) {
       const t = segmentEnterT(camHead, camPos, s);
       if (t >= 0 && t < tHit) tHit = t;
     }
+    { const t = terrEnterT(camHead, camPos); if (t >= 0 && t < tHit) tHit = t; }   // a hill behind you
     if (tHit < 1) {
       const len = camHead.distanceTo(camPos), keep = Math.max(0.5, tHit * len - 0.3) / len;
       camPos.lerpVectors(camHead, camPos, Math.min(1, keep));
@@ -6287,7 +6498,16 @@ bHolePlane.rotation.x = -Math.PI / 2; bHolePlane.position.y = TERRAIN_BOTTOM; bS
     bScene.add(w);
   }
 }
-let bGroup = null, bTerrain = null, bSelMesh = null, bSpawnMeshes = [], bPickupIcons = [];
+let bGroup = null, bTerrain = null, bHills = null, bSelMesh = null, bSpawnMeshes = [], bPickupIcons = [];
+// builder: the surface height at a point (hills included)
+function bSurf(x, z) {
+  const [i, j] = cellOf(x, z);
+  if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return 0;
+  const k = cellIdx(i, j);
+  if (B.data.h[k] === HOLE && !B.data.ramps[k]) return 0;
+  if (B.data.ramps[k]) return rampSurface(B.data, x, z) ?? 0;
+  return B.data.h[k] * LEVEL_M + (B.tSet && B.tSet.has(k) ? latSample(B.lat, x, z)[0] : 0);
+}
 const bMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const $b = (id) => document.getElementById(id);
 const bMsg = (t) => { $b('bMsg').textContent = t; };
@@ -6308,9 +6528,13 @@ function bRebuild(quiet = false) {
   const skip = bShapeSkip();
   B.skipKey = [...skip].join(',');
   const bwc = woodCells(B.data);
-  bTerrain = new THREE.Mesh(terrainGeometry(withoutWood(B.data, bwc), 0xE2DACB, skip), bMat);
+  if (!B.brush) B.lat = terrLattice(B.data) || new Float32Array(TL * TL);   // (mid-stroke: keep the unrounded one)
+  const btc = terrCellsOf(B.data, B.lat); B.tSet = new Set(btc);
+  bTerrain = new THREE.Mesh(terrainGeometry(withoutWood(B.data, bwc.concat(btc)), 0xE2DACB, skip), bMat);
   bHolePlane.position.y = terrainBottom(B.data);
   bGroup.add(bTerrain);
+  bHills = btc.length ? new THREE.Mesh(terrMeshGeometry(B.data, B.lat, btc, 0xE2DACB), bMat) : null;   // smooth hills
+  if (bHills) bGroup.add(bHills);
   B.woodMeshes = [];
   for (const k of bwc) {   // wooden squares: planks, so you can see which ones break
     const m = makeWoodMesh(k % GRID_N, Math.floor(k / GRID_N), terrainBottom(B.data), B.data.h[k] * LEVEL_M);
@@ -6322,6 +6546,15 @@ function bRebuild(quiet = false) {
     if (B.data.h[cellIdx(i, j)] === HOLE && !B.data.ramps[cellIdx(i, j)]) continue;
     const [a, b, c, d] = cornerLevels(B.data, i, j).map((v) => v * LEVEL_M + 0.02);
     const x0 = -GRID_HALF + i * GRID_CELL, x1 = x0 + GRID_CELL, z0 = -GRID_HALF + j * GRID_CELL, z1 = z0 + GRID_CELL;
+    if (btc.length && B.tSet.has(cellIdx(i, j))) {   // on a hill: the outline follows the ground
+      const ring = [];
+      for (let t = 0; t < TSUB; t++) ring.push([x0 + t * TS, z0]);
+      for (let t = 0; t < TSUB; t++) ring.push([x1, z0 + t * TS]);
+      for (let t = 0; t < TSUB; t++) ring.push([x1 - t * TS, z1]);
+      for (let t = 0; t < TSUB; t++) ring.push([x0, z1 - t * TS]);
+      for (let t = 0; t < ring.length; t++) { const [ax, az] = ring[t], [bx, bz] = ring[(t + 1) % ring.length]; pts.push(ax, bSurf(ax, az) + 0.03, az, bx, bSurf(bx, bz) + 0.03, bz); }
+      continue;
+    }
     pts.push(x0, a, z0, x1, b, z0, x1, b, z0, x1, c, z1, x1, c, z1, x0, d, z1, x0, d, z1, x0, a, z0);
   }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -6374,7 +6607,7 @@ function bRebuild(quiet = false) {
   bSpawnMeshes = [];
   (B.data.spawns || []).forEach(([x, z], k) => {
     const [i, j] = cellOf(x, z);
-    const y = Math.max(...cornerLevels(B.data, i, j)) * LEVEL_M;
+    const y = Math.max(...cornerLevels(B.data, i, j)) * LEVEL_M + terrCenter(B.data, i, j);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.5, 24), new THREE.MeshLambertMaterial({ color: COLORS[k] }));
     m.position.set(x, y + 0.25, z);
     m.userData.k = k;
@@ -6398,6 +6631,14 @@ function bRebuildSel(quiet = false) {
     const [a, b, c, d] = hole ? [0, 0, 0, 0] : cornerLevels(B.data, i, j);   // empty squares: at floor level, on their grid
     const x0 = -GRID_HALF + i * GRID_CELL + 0.08, x1 = x0 + GRID_CELL - 0.16, z0 = -GRID_HALF + j * GRID_CELL + 0.08, z1 = z0 + GRID_CELL - 0.16;
     const y = (v) => v * LEVEL_M + 0.05;
+    if (B.tSet && B.tSet.has(k)) {   // on a hill: a little grid that follows the ground
+      const st = (GRID_CELL - 0.16) / TSUB, Y = (x, z) => bSurf(x, z) + 0.06;
+      for (let b2 = 0; b2 < TSUB; b2++) for (let a2 = 0; a2 < TSUB; a2++) {
+        const xa = x0 + a2 * st, xb = xa + st, za = z0 + b2 * st, zb = za + st;
+        pos.push(xa, Y(xa, za), za, xa, Y(xa, zb), zb, xb, Y(xb, zb), zb, xa, Y(xa, za), za, xb, Y(xb, zb), zb, xb, Y(xb, za), za);
+      }
+      continue;
+    }
     pos.push(x0, y(a), z0, x0, y(d), z1, x1, y(c), z1, x0, y(a), z0, x1, y(c), z1, x1, y(b), z0);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -6413,7 +6654,7 @@ function bRebuildSel(quiet = false) {
 function bPick(cx, cy) {
   const r = $b('bTouch').getBoundingClientRect();
   raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), bCam);
-  const hit = raycaster.intersectObjects([bTerrain, ...(B.woodMeshes || []), bHolePlane], false)[0];
+  const hit = raycaster.intersectObjects([bTerrain, ...(bHills ? [bHills] : []), ...(B.woodMeshes || []), bHolePlane], false)[0];
   if (!hit) return -1;
   let n = hit.face && hit.object !== bHolePlane ? hit.face.normal : new THREE.Vector3(0, 1, 0);
   if (hit.point.y < -0.02 && raycaster.ray.direction.y < -1e-3) {   // below floor level: an empty square is picked where its grid lines are drawn
@@ -6530,7 +6771,78 @@ function bDropItem() {
   }
   bRebuild(true);
 }
+// ---------- Deform brush: drag on the ground to raise / lower / smooth it into hills and dips ----------
+B.dfR = 5; B.dfMode = 'up';
+const DF_RATE = 1.6;   // metres a second at the middle of the brush
+const bRing = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(64 * 3), 3)),
+  new THREE.LineBasicMaterial({ color: 0xFFC93C, depthTest: false, transparent: true }));
+bRing.renderOrder = 6; bRing.visible = false; bScene.add(bRing);
+function bGroundPt(cx, cy) {
+  raycaster.setFromCamera(bNdc(cx, cy), bCam);
+  const hit = raycaster.intersectObjects([bTerrain, ...(bHills ? [bHills] : [])], false)[0];
+  return hit ? hit.point.clone() : null;
+}
+function bBrushCursor(pt) {
+  bRing.visible = !!(B.deform && pt);
+  if (!bRing.visible) return;
+  const a = bRing.geometry.attributes.position;
+  for (let n = 0; n < 64; n++) {
+    const t = n / 64 * Math.PI * 2, x = pt.x + Math.cos(t) * B.dfR, z = pt.z + Math.sin(t) * B.dfR;
+    a.setXYZ(n, x, Math.max(bSurf(x, z), pt.y - 3) + 0.08, z);
+  }
+  a.needsUpdate = true;
+}
+function bApplyBrush(pt, dt) {
+  const r = B.dfR, t = (B.data.terrain ||= {}), lat = B.lat;
+  const a0 = Math.max(0, Math.floor((pt.x - r + GRID_HALF) / TS)), a1 = Math.min(TL - 1, Math.ceil((pt.x + r + GRID_HALF) / TS));
+  const b0 = Math.max(0, Math.floor((pt.z - r + GRID_HALF) / TS)), b1 = Math.min(TL - 1, Math.ceil((pt.z + r + GRID_HALF) / TS));
+  const src = B.dfMode === 'smooth' ? lat.slice() : null;
+  for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+    const vx = -GRID_HALF + a * TS, vz = -GRID_HALF + b * TS, d = Math.hypot(vx - pt.x, vz - pt.z);
+    if (d >= r) continue;
+    const w = 0.5 * (1 + Math.cos(Math.PI * d / r)), k = b * TL + a;   // soft round edge
+    let v = lat[k];
+    if (B.dfMode === 'up') v += DF_RATE * dt * w;
+    else if (B.dfMode === 'down') v -= DF_RATE * dt * w;
+    else {   // smooth: ease toward the average of the neighbours
+      const av = (src[k - (a > 0 ? 1 : 0)] + src[k + (a < TL - 1 ? 1 : 0)] + src[k - (b > 0 ? TL : 0)] + src[k + (b < TL - 1 ? TL : 0)]) / 4;
+      v += (av - v) * Math.min(1, dt * 10 * w);
+    }
+    v = Math.max(T_MIN, Math.min(T_MAX, v));
+    lat[k] = v;
+    if (Math.abs(v) < 0.005) delete t[k]; else t[k] = Math.round(v * 100) / 100;
+  }
+  B.dirty = true;
+}
+function bBrushTick(dt) {
+  if (!B.brush || !B.brush.pt) return;
+  bApplyBrush(B.brush.pt, Math.min(dt, 0.05));
+  const now = performance.now();
+  if (B.dirty && now - (B.lastRb || 0) > 110) { B.lastRb = now; B.dirty = false; bRebuild(true); bBrushCursor(B.brush.pt); }
+}
+function bEndStroke() {
+  if (!B.brush) return;
+  B.brush = null;
+  if (B.dirty) B.dirty = false;
+  bAfterEdit(true);
+  const hills = Object.keys(B.data.terrain || {}).length;
+  bMsg(hills ? 'Shaped. Keep dragging to build it up, or switch to Lower / Smooth. Two fingers (or right-drag) still move the view.' : 'Flat again.');
+}
+$b('bDeform').addEventListener('click', () => {
+  B.deform = !B.deform;
+  $b('bDeform').classList.toggle('on', B.deform);
+  $b('bDeformBar').classList.toggle('show', B.deform);
+  $b('bColors').style.display = 'none'; $b('bPickups').style.display = 'none';
+  bRing.visible = false;
+  bMsg(B.deform ? 'Deform: drag on the ground to raise smooth hills (or Lower to dig dips, Smooth to even out). Size sets how wide. Holes cut through hills; ramps and wood stay as they are.' : 'Deform off: tap or drag to select squares again.');
+});
+for (const [id, mode] of [['bDfUp', 'up'], ['bDfDown', 'down'], ['bDfSmooth', 'smooth']]) $b(id).addEventListener('click', () => {
+  B.dfMode = mode;
+  for (const o of ['bDfUp', 'bDfDown', 'bDfSmooth']) $b(o).classList.toggle('on', o === id);
+});
+$b('bDfR').addEventListener('input', (e) => { B.dfR = +e.target.value; $b('bDfRv').textContent = B.dfR + ' m'; });
 function bCancelSelDrag() {
+  if (B.brush) bEndStroke();
   if (B.spawnDrag >= 0) { B.spawnDrag = -1; bRebuild(true); }
   bHoldCancel();
   if (B.itemDrag) { B.itemDrag = null; bGhost(); bRebuildSel(); }
@@ -6556,6 +6868,7 @@ bTouch.addEventListener('pointerdown', (e) => {
     return;
   }
   if (B.ptrs.size > 2 || B.cam) return;
+  if (B.deform) { const pt = bGroundPt(e.clientX, e.clientY); B.brush = { id: e.pointerId, pt }; bBrushCursor(pt); return; }   // shape the ground
   const sk = bPickSpawn(e.clientX, e.clientY);
   if (sk >= 0) { B.spawnDrag = sk; B.spawnCell = -1; bMsg('Drag the spawn to a flat square, then let go.'); return; }
   const c = bPick(e.clientX, e.clientY);
@@ -6569,6 +6882,11 @@ bTouch.addEventListener('pointerdown', (e) => {
 bTouch.addEventListener('pointermove', (e) => {
   const p = B.ptrs.get(e.pointerId);
   if (p) { p.x = e.clientX; p.y = e.clientY; }
+  if (B.deform && !B.cam && (!B.brush || B.brush.id === e.pointerId)) {   // the brush ring follows the pointer
+    const pt = bGroundPt(e.clientX, e.clientY);
+    bBrushCursor(pt);
+    if (B.brush) { if (e.pointerType === 'mouse' && e.buttons === 0) { bEndStroke(); B.ptrs.delete(e.pointerId); } else B.brush.pt = pt; return; }
+  }
   if (e.pointerType === 'mouse') {
     // the mouse view follows the buttons held right now (right = turn, middle or Shift = slide), so it can't get stuck
     const last = B.mLast || { x: e.clientX, y: e.clientY }, dx = e.clientX - last.x, dy = e.clientY - last.y;
@@ -6612,6 +6930,7 @@ bTouch.addEventListener('pointermove', (e) => {
 });
 const bUp = (e) => {
   B.ptrs.delete(e.pointerId);
+  if (B.brush && e.pointerId === B.brush.id) { bEndStroke(); return; }
   if (B.cam) {
     if (B.cam.mode === 'touch') { if (B.ptrs.size === 0) B.cam = null; }
     else if (e.pointerId === B.cam.id) B.cam = null;
@@ -6823,7 +7142,10 @@ document.querySelectorAll('#bTools button[data-t]').forEach((btn) => btn.addEven
     if (r) { d.h[k] = Math.round((r.a + r.b) / 2); delete d.ramps[k]; }
     if (t === 'up') d.h[k] = d.h[k] === HOLE ? 0 : Math.min(H_MAX, d.h[k] + 1);
     if (t === 'down' && d.h[k] !== HOLE) d.h[k] = Math.max(H_MIN, d.h[k] - 1);
-    if (t === 'flat') d.h[k] = 0;
+    if (t === 'flat') {
+      d.h[k] = 0;
+      if (d.terrain) { const i = k % GRID_N, j = Math.floor(k / GRID_N); for (let b = 0; b <= TSUB; b++) for (let a = 0; a <= TSUB; a++) delete d.terrain[(j * TSUB + b) * TL + i * TSUB + a]; }   // and no hills
+    }
     if (t === 'hole' && allHoles) d.h[k] = 0;
     else if (t === 'hole') {
       d.h[k] = HOLE; if (d.pickups) delete d.pickups[k];
@@ -6857,6 +7179,7 @@ $b('bExport').addEventListener('click', () => {
   const name = cleanTitle($b('bName').value) || B.data.name || 'My Arena';
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
   const out = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {} };
+  if (B.data.terrain && Object.keys(B.data.terrain).length) out.terrain = B.data.terrain;   // smooth hills
   // the file you opened keeps its file name; a new or renamed arena gets one from its name
   const file = B.file && name === B.fileName ? B.file.replace(/\.json$/i, '') : slugFile(name);
   const clash = Object.values(builtinArenas).some((d) => d.file && d.file.toLowerCase() === (file + '.json').toLowerCase()) && !(B.file && B.file.toLowerCase() === (file + '.json').toLowerCase());
@@ -6896,7 +7219,7 @@ $b('bSave').addEventListener('click', () => {
   B.data.name = name;
   if (!spawnsValid(B.data)) B.data.spawns = generateSpawns(B.data);
   const all = loadArenas();
-  all[name] = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {} };
+  all[name] = { v: 2, name, h: B.data.h, ramps: B.data.ramps, colors: B.data.colors || {}, pickups: B.data.pickups || {}, spawns: B.data.spawns, hills: B.data.hills || [], flags: B.data.flags || [null, null, null, null], night: !!B.data.night, shapes: B.data.shapes || [], wood: B.data.wood || {}, terrain: B.data.terrain || {} };
   if (!saveArenas(all)) { bMsg("Couldn't save (this browser blocked storage)."); return; }
   settings.arena = name;
   try { localStorage.setItem('botgliders-arena', name); } catch (e) {}
@@ -6990,6 +7313,7 @@ function bRender(dt) {
   const barBottom = $b('bTop').getBoundingClientRect().bottom;   // keep the message right under the (1 or 2 row) button bar
   if (Math.abs((B.msgTop || 0) - barBottom) > 0.5) { B.msgTop = barBottom; $b('bMsg').style.top = (barBottom + 6) + 'px'; }
   { const t = performance.now() / 1000; bPickupIcons.forEach((m, n) => spinPickupIcon(m, t, n * 0.9)); }
+  bBrushTick(dt);
   B.yaw += (B.yawT - B.yaw) * Math.min(1, dt * 8);
   bCam.aspect = innerWidth / innerHeight; bCam.updateProjectionMatrix();
   const dist = bCamDist(), pitch = B.pitch, ty = -1;
