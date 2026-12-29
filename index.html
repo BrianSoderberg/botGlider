@@ -426,7 +426,7 @@
     <label>Size <input id="bDfR" type="range" min="2" max="12" step="0.5" value="5"> <span id="bDfRv">5 m</span></label></div>
   <div id="bColors"></div>
   <div id="bGhost"></div>
-  <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Homing bees" aria-label="Homing bees">🐝</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
+  <div id="bPickups"><button data-p="hp" title="Health" aria-label="Health">❤️</button><button data-p="fly" title="Fly" aria-label="Fly">🪽</button><button data-p="gren" title="Grenade pack" aria-label="Grenade pack">💣</button><button data-p="laser" title="Homing bees" aria-label="Homing bees">🐝</button><button data-p="missile" title="Homing missile" aria-label="Homing missile">🚀</button><span class="sep"></span><button data-p="tree" title="Tree (an electronic tower at night): something to hide behind" aria-label="Tree">🌳</button><span class="sep"></span><button data-f="0" title="Teal flag" aria-label="Teal flag" style="background:#2BB3A8">🚩</button><button data-f="1" title="Orange flag" aria-label="Orange flag" style="background:#FF8A3D">🚩</button><button data-f="2" title="Blue flag" aria-label="Blue flag" style="background:#2F6FEB">🚩</button><button data-f="3" title="Purple flag" aria-label="Purple flag" style="background:#A05BE0">🚩</button><span class="sep"></span><button data-h="1" title="Hill (King of the hill)" aria-label="Hill" class="hillB">HILL</button><button data-p="" title="Remove" aria-label="Remove">✕</button></div>
 </div>
 <div id="err">Couldn't start 3D. This page needs WebGL and access to unpkg.com.</div>
 
@@ -449,6 +449,7 @@ const KNOCK = 9, KNOCK_UP = 3.5, STUN = 0.45;
 const MAX_HP = 100, SHOT_DMG = 10;
 // Pickups (placed in the arena builder). They float above a square and come back 20 s after someone grabs one.
 const PICKUP_KINDS = ['hp', 'fly', 'gren', 'laser', 'missile'];
+const PLACE_KINDS = PICKUP_KINDS.concat(['tree']);   // 'tree': scenery placed like a pickup (a cartoon tree; an electronic tower at night)
 const PICKUP_RESPAWN = 20, PICKUP_R = 1.2;
 // Homing missile: one shot, slow, turns toward whoever you had locked (or the nearest player it can see ahead)
 const MISSILE_SPEED = 5.5, MISSILE_TURN = 2.2, MISSILE_DMG = 85, MISSILE_LIFE = 9;
@@ -456,7 +457,7 @@ const MISSILE_SPEED = 5.5, MISSILE_TURN = 2.2, MISSILE_DMG = 85, MISSILE_LIFE = 
 const STANDARD_FLAGS = [[2.4, 2.4], [-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4]];
 const FLAG_R = 1.3, BASE_R = 2.2;   // grab a flag / bring it home within these distances
 const KILL_STEPS = [3, 5, 10, 15, 20, 25, 30];   // Free for all: kills needed to win
-const PICKUP_ICON = { hp: '❤️', fly: '🪽', gren: '💣', laser: '🐝', missile: '🚀' };   // ('laser' is the homing bees now: same name in arena files)
+const PICKUP_ICON = { hp: '❤️', fly: '🪽', gren: '💣', laser: '🐝', missile: '🚀', tree: '🌳' };   // ('laser' is the homing bees now: same name in arena files)
 const STANDARD_PICKUPS = [['hp', 7.1, 7.1], ['fly', -7.1, 7.1], ['gren', -7.1, -7.1], ['laser', 7.1, -7.1], ['missile', 0, 10.5]];
 const FLY_TIME = 4;          // seconds of flying from a wings pickup, used up only while you're over a hole (or off the edge)
 const BASE_FLY = 2;          // everyone can fly this long; it fills back up whenever you're standing on something
@@ -485,7 +486,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 22:10';
+const BUILD = '2026-12-29 08:45';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -655,6 +656,7 @@ function setNight(on, data = null) {
   renderer.setClearColor(on ? 0x070B1C : 0xbfe6f5);
   hemi.color.setHex(on ? 0x9FB0E0 : 0xffffff); hemi.groundColor.setHex(on ? 0x4A4560 : 0xb8a98f); hemi.intensity = on ? 0.85 : 1.1;
   sun.color.setHex(on ? 0xC8D6FF : 0xffffff); sun.intensity = on ? 1.15 : 1.6;   // moonlight: still bright enough to play
+  if (typeof applyTreeTheme === 'function' && arena.trees) applyTreeTheme();   // trees by day, towers by night
 }
 const SUN_OFFSET = new THREE.Vector3(12, 30, 8);
 const sunL = SUN_OFFSET.clone().normalize();
@@ -1395,7 +1397,7 @@ function sanitizeArena(d) {   // never trust stored / received arena data blindl
   }
   for (const [k, kind] of Object.entries(d.pickups || {})) {
     const idx = +k;
-    if (idx >= 0 && idx < GRID_N * GRID_N && PICKUP_KINDS.includes(kind) && out.h[idx] !== HOLE) out.pickups[idx] = kind;
+    if (idx >= 0 && idx < GRID_N * GRID_N && PLACE_KINDS.includes(kind) && out.h[idx] !== HOLE) out.pickups[idx] = kind;
   }
   // King of the hill spots (in the order they take turns) and one flag per player color
   const okCell = (v) => Number.isInteger(v) && v >= 0 && v < GRID_N * GRID_N && out.h[v] !== HOLE;
@@ -1532,7 +1534,7 @@ function buildArena(mode, data = null) {
   arena.key = key;
   for (const o of arena.objs) scene.remove(o);
   for (const sd of arena.solids) { const k = solids.indexOf(sd); if (k >= 0) solids.splice(k, 1); }
-  arena.objs = []; arena.solids = [];
+  arena.objs = []; arena.solids = []; arena.trees = null;
   arena.regions = null; arena.terr = null;
   const tLat = data ? terrLattice(data) : null, tCells = tLat ? terrCellsOf(data, tLat) : [];   // smooth hills: drawn and solid on their own
   if (tCells.length) { const m = new Uint8Array(GRID_N * GRID_N); for (const k of tCells) m[k] = 1; arena.terr = { lat: tLat, cells: m, list: tCells }; }
@@ -1547,6 +1549,7 @@ function buildArena(mode, data = null) {
   arena.spawns = data ? data.spawns : arena.round ? ROUND_SPAWNS : SPAWNS;
   arena.top = data ? terrainTop(data) : 6;
   buildPickups(data);
+  buildTrees(data);
   arena.low = data ? terrainBottom(data) + 1 : -2;           // lowest floor (camera stops following below it)
   arena.fallY = data ? Math.min(FALL_Y, arena.low - 9) : FALL_Y;   // fell out through a hole
   setStandardProps(!data);   // custom arenas have no crates, lifts or covers
@@ -2349,6 +2352,7 @@ function buildPickups(data) {
   }
   if (!data.pickups) return;
   for (const [k, kind] of Object.entries(data.pickups)) {
+    if (kind === 'tree') continue;   // (scenery: buildTrees)
     const idx = +k, i = idx % GRID_N, j = Math.floor(idx / GRID_N);
     const mesh = makePickupIcon(kind);
     const y = cellBaseY(data, i, j);
@@ -2356,6 +2360,77 @@ function buildPickups(data) {
     mesh.position.set(cellX(i), y + 0.95, cellZ(j));
     scene.add(mesh);
     pickups.push({ kind, x: cellX(i), y, z: cellZ(j), readyAt: 0, up: true, mesh, seed: idx * 0.37 });
+  }
+}
+// ---------- Trees (day) / electronic towers (night): scenery you can hide behind ----------
+// Both have a chunky base about 1.2 m wide and taller than a player. A tree has a big leafy top; a tower a
+// lattice mast with blinking lights and a dish. Placed from Placement in the builder; they swap with day / night.
+const treeMats = { bark: toon(0x8B5A2B), barkD: toon(0x6E4421), leaf: toon(0x4CAF50), leaf2: toon(0x66C05A), leaf3: toon(0x3E9A45),
+  metal: toon(0x3A4458), metalL: toon(0x6B7891), dish: toon(0xD9DEE8) };
+const towerGlow = new THREE.MeshBasicMaterial({ color: 0x4FE3FF }), towerBlink = new THREE.MeshBasicMaterial({ color: 0xFF3B3B });
+function makeTreeModel() {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.6, 2.9, 10), treeMats.bark); trunk.position.y = 1.15; g.add(trunk);
+  const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.78, 0.4, 10), treeMats.barkD); flare.position.y = -0.1; g.add(flare);
+  for (const [x, y, z, r, m] of [[0, 3.45, 0, 1.55, 'leaf'], [0.8, 2.95, 0.45, 1.1, 'leaf2'], [-0.75, 3.05, -0.4, 1.15, 'leaf3'], [-0.2, 3.0, 0.85, 0.95, 'leaf2'], [0.15, 4.4, 0.1, 1.0, 'leaf']]) {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), treeMats[m]); b.position.set(x, y, z); b.castShadow = true; g.add(b);
+  }
+  trunk.castShadow = true;
+  return g;
+}
+function makeTowerModel() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 1.2), treeMats.metal); base.position.y = 1.0; base.castShadow = true; g.add(base);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.16, 1.34), treeMats.metalL); cap.position.y = 2.25; g.add(cap);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 1.4), treeMats.metalL); foot.position.y = -0.05; g.add(foot);
+  for (let n = 0; n < 4; n++) {   // glowing panel strips on each side
+    const a = n * Math.PI / 2, strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 0.02), towerGlow);
+    strip.position.set(Math.sin(a) * 0.61, 1.1, Math.cos(a) * 0.61); strip.rotation.y = a; g.add(strip);
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.02), towerGlow);
+    dot.position.set(Math.sin(a) * 0.61 + Math.cos(a) * 0.32, 1.9, Math.cos(a) * 0.61 - Math.sin(a) * 0.32); dot.rotation.y = a; g.add(dot);
+  }
+  // lattice mast: four legs leaning in, rings between them
+  const y0 = 2.3, y1 = 6.4, r0 = 0.42, r1 = 0.1;
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const a = new THREE.Vector3(sx * r0, y0, sz * r0), b = new THREE.Vector3(sx * r1, y1, sz * r1);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, a.distanceTo(b), 5), treeMats.metalL);
+    leg.position.copy(a).add(b).multiplyScalar(0.5); leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); g.add(leg);
+  }
+  for (let n = 1; n <= 4; n++) {
+    const t = n / 5, y = y0 + (y1 - y0) * t, r = r0 + (r1 - r0) * t;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.41, 0.03, 4, 4), treeMats.metalL); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 4; ring.position.y = y; g.add(ring);
+  }
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), treeMats.dish);
+  dish.position.set(0.35, 4.6, 0); dish.rotation.z = -Math.PI / 2.4; g.add(dish);
+  for (const [x, z] of [[0, -0.32], [-0.3, 0.1]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, 0.08), treeMats.dish); p.position.set(x, 5.6, z); g.add(p); }
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 4), treeMats.metalL); tip.position.y = y1 + 0.4; g.add(tip);
+  const blink = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), towerBlink); blink.position.y = y1 + 0.85; g.add(blink);
+  const blink2 = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), towerBlink); blink2.position.set(0.4, 2.45, 0.4); g.add(blink2);
+  return g;
+}
+function treeSolidsFor(t, night) {   // [x, z, w, y0, h] boxes, matching the model
+  return night ? [[1.2, -0.6, 2.95], [0.7, 2.35, 4.1]] : [[1.1, -0.6, 3.0], [2.6, 2.3, 2.6]];
+}
+function buildTrees(data) {
+  arena.trees = [];
+  if (!data || !data.pickups) return;
+  for (const [k, kind] of Object.entries(data.pickups)) {
+    if (kind !== 'tree') continue;
+    const idx = +k, i = idx % GRID_N, j = Math.floor(idx / GRID_N);
+    const x = cellX(i), z = cellZ(j), y = cellBaseY(data, i, j);
+    const tree = makeTreeModel(), tower = makeTowerModel();
+    const rot = (idx * 2.399) % (Math.PI * 2);   // each one turned a bit differently
+    for (const m of [tree, tower]) { m.position.set(x, y, z); m.rotation.y = rot; scene.add(m); arena.objs.push(m); }
+    arena.trees.push({ x, y, z, tree, tower, solids: [] });
+  }
+  applyTreeTheme();
+}
+function applyTreeTheme() {   // day: trees; night: towers (and their solid shapes)
+  if (!arena.trees) return;
+  for (const t of arena.trees) {
+    t.tree.visible = !isNight; t.tower.visible = isNight;
+    for (const sd of t.solids) { let k = solids.indexOf(sd); if (k >= 0) solids.splice(k, 1); k = arena.solids.indexOf(sd); if (k >= 0) arena.solids.splice(k, 1); }
+    t.solids = treeSolidsFor(t, isNight).map(([w, y0, h]) => { const sd = plainSolid(t.x, t.z, w, w, t.y + y0, h); sd.tree = true; arena.solids.push(sd); return sd; });
   }
 }
 function resetPickups() { for (const q of pickups) { q.readyAt = 0; q.up = true; } }
@@ -6516,6 +6591,7 @@ function bSyncNight() {
 }
 $b('bNight').addEventListener('click', () => {
   B.data.night = !B.data.night; bSyncNight();
+  if (Object.values(B.data.pickups || {}).includes('tree')) bRebuild(true);   // trees <-> towers
   bMsg(B.data.night ? 'Night: black sky with stars, a moon and planets. Tap again for day.' : 'Day: blue sky and clouds.');
 });
 function bRebuild(quiet = false) {
@@ -6573,6 +6649,11 @@ function bRebuild(quiet = false) {
   bPickupIcons = [];
   for (const [k, kind] of Object.entries(B.data.pickups || {})) {
     const idx = +k, i = idx % GRID_N, j = Math.floor(idx / GRID_N);
+    if (kind === 'tree') {   // scenery: the real thing, standing still
+      const m = B.data.night ? makeTowerModel() : makeTreeModel();
+      m.position.set(cellX(i), cellBaseY(B.data, i, j), cellZ(j)); m.rotation.y = (idx * 2.399) % (Math.PI * 2);
+      bGroup.add(m); continue;
+    }
     const m = makePickupIcon(kind);
     m.userData.baseY = cellBaseY(B.data, i, j);
     m.position.set(cellX(i), m.userData.baseY + 0.95, cellZ(j));
@@ -7052,7 +7133,8 @@ $b('bPickups').addEventListener('click', (e) => {
     msg = n ? `Hill${n > 1 ? 's' : ''} added (${d.hills.length} in all; they take turns in order).` : 'Already a hill there.';
   } else if (btn.dataset.p) {
     for (const k of cells) d.pickups[k] = btn.dataset.p;
-    msg = `${btn.title} pickup on ${cells.length} square${cells.length === 1 ? '' : 's'}.`;
+    msg = btn.dataset.p === 'tree' ? `Tree${cells.length === 1 ? '' : 's'} on ${cells.length} square${cells.length === 1 ? '' : 's'} (electronic towers at night). Hold and drag one to move it.`
+      : `${btn.title} pickup on ${cells.length} square${cells.length === 1 ? '' : 's'}.`;
   } else {   // ✕ removes pickups, hills and flags on the selected squares
     for (const k of B.sel) {
       delete d.pickups[k];
@@ -7454,6 +7536,7 @@ function frame(now) {
   if (!B.on) perfTick(now, dt);
   { const want = music.on && audioCtx && !B.on && (state === 'ready' || state === 'play' || state === 'over' || opt.open) && !document.hidden;   // (Options open: play it so you can set the level)
     if (want && !music.playing) musicStart(); else if (!want && music.playing) musicStop(); }
+  { const t = now / 1000; towerBlink.color.setHex(t % 1.2 < 0.6 ? 0xFF3B3B : 0x5A1010); towerGlow.color.setHSL(0.53, 1, 0.6 + Math.sin(t * 2.2) * 0.1); }   // tower lights
   if (B.on) { bRender(dt); requestAnimationFrame(frame); return; }   // Arena builder screen
   if (photo.on) {   // photo mode: the picture is frozen; an online host keeps the match running for everyone else
     if (state === 'menu' || B.on) exitPhoto();
