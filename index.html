@@ -485,7 +485,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 22:00';
+const BUILD = '2026-12-28 22:10';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -847,6 +847,7 @@ function terrEnterT(a, b) {   // first point (0..1) where a->b goes under a hill
 }
 // The smooth mesh: each terrain square as a 4 x 4 patch, coloured by height (higher = lighter, lower = deeper),
 // plus side walls where it stands above what's next to it
+const T_SNOW = 5, SNOW = new THREE.Color(0xFFFFFF);   // white by 5 m up
 function terrMeshGeometry(data, lat, cells, baseColor) {
   const pos = [], nor = [], col = [], B = terrainBottom(data), set = new Set(cells);
   const c = new THREE.Color();
@@ -856,14 +857,12 @@ function terrMeshGeometry(data, lat, cells, baseColor) {
     const gx = (V(a1, b) - V(a0, b)) / ((a1 - a0) * TS), gz = (V(a, b1) - V(a, b0)) / ((b1 - b0) * TS), l = Math.hypot(gx, 1, gz);
     return [-gx / l, 1 / l, -gz / l];
   };
-  // colour by height: the square's own colour, a touch warmer and lighter going up a hill, deeper and cooler down a dip
+  // colour by height: the square's own colour at its base level, fading toward white (snow) up high; dips go a little deeper
   const colAt = (k, y, off) => {
     const custom = data.colors && data.colors[k];
     if (custom) c.set(custom); else c.copy(levelColor(baseColor, data.h[k]));
-    const hsl = c.getHSL({});
-    const sat = hsl.s < 0.08 ? 0.08 : hsl.s;   // (very pale floors get a hint of colour so the shading shows)
-    if (off >= 0) c.setHSL(hsl.h - Math.min(0.04, off * 0.008), Math.min(1, sat + off * 0.03), Math.min(0.94, hsl.l + Math.min(0.14, off * 0.03)) - (hsl.l > 0.85 ? off * 0.035 : 0));
-    else c.setHSL(hsl.h - off * 0.012, Math.min(1, sat - off * 0.05), Math.max(0.12, hsl.l + Math.max(-0.3, off * 0.08)));
+    if (off >= 0) { const t = Math.min(1, off / T_SNOW); c.lerp(SNOW, t * t * (3 - 2 * t)); }
+    else c.multiplyScalar(Math.max(0.55, 1 + off * 0.12));
     return c;
   };
   const push = (p, n, cl) => { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); col.push(cl.r, cl.g, cl.b); };
@@ -1563,7 +1562,7 @@ function buildArena(mode, data = null) {
     scene.add(mesh); arena.objs.push(mesh);
     arena.solids.push(...(arena.regions ? regionSolids(ground, arena.regions) : terrainSolids(ground)));
     if (tCells.length) {   // hills: one smooth mesh; each square a box up to its lowest point, the exact surface on top (terrAt)
-      const hm = new THREE.Mesh(terrMeshGeometry(data, tLat, tCells, ca), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
+      const hm = new THREE.Mesh(terrMeshGeometry(data, tLat, tCells, ca), new THREE.MeshLambertMaterial({ vertexColors: true }));   // smooth shading (no toon bands)
       hm.receiveShadow = true; hm.castShadow = true;
       scene.add(hm); arena.objs.push(hm);
       const TB = terrainBottom(data);
