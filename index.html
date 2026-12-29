@@ -452,7 +452,7 @@ const STANDARD_PICKUPS = [['hp', 7.1, 7.1], ['fly', -7.1, 7.1], ['gren', -7.1, -
 const FLY_TIME = 4;          // seconds of flying from a wings pickup, used up only while you're over a hole (or off the edge)
 const BASE_FLY = 2;          // everyone can fly this long; it fills back up whenever you're standing on something
 const GREN_PACK = 3;         // throws in a row before the normal cooldown
-const LASER_TIME = 5, LASER_COOLDOWN = 0.25;   // the 🐝 pickup (still called 'laser' in arena files): 5 s of firing homing bees, one every 0.25 s
+const LASER_TIME = 3, LASER_COOLDOWN = 0.25;   // the 🐝 pickup (still called 'laser' in arena files): 3 s of firing homing bees (about 12), one every 0.25 s
 const BEE_SPEED = 13, BEE_DMG = 9, BEE_LIFE = 4, BEE_RANGE = 28, BEE_CONE = 0.45;   // a bee finds people behind cover up to BEE_RANGE m away, within ~24° of your aim
 // Death timing (seconds): confetti burst + quick fade out, pause, fade back in upright with a halo,
 // float away. Respawn (parachute) waits until all of it is done.
@@ -476,7 +476,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-28 20:35';
+const BUILD = '2026-12-28 20:40';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
