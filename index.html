@@ -33,20 +33,10 @@
   #dnBtn { position: fixed; top: 8px; left: 144px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
     background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; z-index: 6; }
   body.photo #dnBtn { visibility: hidden !important; }
-  /* lobby: game type picker that opens into a list with each type's rules */
-  #modeSel { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-  #modeBtn { font-size: 15px; font-weight: 700; padding: 6px 12px; border-radius: 10px; border: 2px solid #1E2A38; background: #fff; color: #1E2A38; cursor: pointer; min-width: 150px; text-align: left; }
-  #modeBtn.open { background: #FFC93C; }
-  #modePanel { display: none; margin: 4px 0 8px; border: 2px solid #1E2A38; border-radius: 12px; background: #fff; overflow: hidden; }
-  #modePanel.open { display: block; }
-  #modePanel .mopt { padding: 8px 12px; border-top: 1px solid #DDE3EA; cursor: pointer; text-align: left; }
-  #modePanel .mopt:first-child { border-top: 0; }
-  #modePanel .mopt b { font-size: 15px; color: #1E2A38; }
-  #modePanel .mopt div { font-size: 13px; line-height: 1.35; color: #44505E; margin-top: 2px; display: none; }
-  #modePanel .mopt.cur div { display: block; }   /* only the picked one shows its rules: the others stay one line, easy to tap */
-  #modePanel .mopt.cur { background: #E6F6F4; box-shadow: inset 4px 0 0 #2BB3A8; }
-  #modePanel .mopt.no { opacity: 0.55; }
-  #modePanel .mhint { font-size: 12px; color: #6B7684; padding: 6px 12px 8px; border-top: 1px solid #DDE3EA; }
+  /* lobby: the Rules button next to Game type opens a small box with that type's rules */
+  #modeRules { display: none; margin: 2px 0 8px; padding: 8px 12px; border: 2px solid #1E2A38; border-radius: 12px; background: #F3FBFA; font-size: 13px; line-height: 1.4; color: #2C3742; text-align: left; }
+  #modeRules.open { display: block; }
+  #modeRulesBtn.on { background: #2BB3A8; color: #fff; }
   #photoBtn { position: fixed; top: 8px; left: 108px; width: 30px; height: 30px; border-radius: 15px; display: none; align-items: center; justify-content: center;
     background: rgba(255,255,255,0.78); font-size: 15px; cursor: pointer; }
   /* Photo mode: everything frozen; the HUD stays up, except the bits pinned to the old view (health bar, pointer arrows) */
@@ -403,14 +393,14 @@
       <div class="row" style="margin-top:0"><b style="font-size:15px">Open games</b><button id="refreshBtn" class="small">Refresh</button></div>
       <div id="gamesList"><div class="none">Looking for open games…</div></div>
     </div>
-    <div class="row"><b style="font-size:15px">Game type</b> <button id="modeBtn" type="button">Elimination ▾</button><select id="modeSel" tabindex="-1" aria-hidden="true">
+    <div class="row"><b style="font-size:15px;white-space:nowrap">Game type</b> <span style="display:flex;gap:6px;align-items:center;min-width:0"><select id="modeSel" style="max-width:150px">
       <option value="elim" selected>Elimination</option>
       <option value="ffa">Free for all</option>
       <option value="knockoff">Knock-off</option>
       <option value="koth">King of the hill</option>
       <option value="ctf">Capture the flag</option>
-    </select></div>
-    <div id="modePanel"></div>
+    </select><button id="modeRulesBtn" class="small" type="button" title="Rules for this game type">Rules</button></span></div>
+    <div id="modeRules"></div>
     <div class="row">Arena <span style="display:flex;gap:6px;align-items:center;flex-shrink:0"><select id="arenaSel" style="min-width:130px"><option value="">Standard</option></select><button id="nightBtn" class="small" title="Day / night" aria-label="Day or night sky" style="font-size:18px;padding:2px 8px">🌙</button></span></div>
     <div id="mapRow" title="Look around this arena"><canvas id="arenaMap" width="600" height="264"></canvas><span class="hint">👁 Tap to look around</span></div>
     <div class="row">Teams (2 v 2) <button id="teamsTog" class="small">Off</button></div>
@@ -505,7 +495,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 11:10';
+const BUILD = '2026-12-29 11:20';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -5480,32 +5470,17 @@ const MODE_BLURB = {
   koth: () => `Stand on the gold <b>HILL</b> to rack up time; it moves around. <b>Most hill time in 3 min wins.</b>`,
   ctf: () => `Find the flag in your color and carry it home to your spawn pad. Knocked out while carrying it: it drops there. <b>First to ${capTarget} capture${capTarget > 1 ? 's' : ''} wins.</b>`,
 };
-function syncModeBtn() {
-  const sel = $('modeSel'), o = sel.options[sel.selectedIndex];
-  $('modeBtn').textContent = (o ? o.textContent : 'Game type') + ' ▾';
+function syncModeBtn() {   // the rules box (if open) follows the picked game type
+  const box = $('modeRules');
+  if (!box.classList.contains('open')) return;
+  const m = $('modeSel').value;
+  box.innerHTML = (MODE_BLURB[m] ? MODE_BLURB[m]() : '') + (settings.teams ? ' <i>Teams: scores add up.</i>' : '');
 }
-function closeModePanel() { $('modePanel').classList.remove('open'); $('modeBtn').classList.remove('open'); syncModeBtn(); }
-function fillModePanel() {
-  const sel = $('modeSel');
-  $('modePanel').innerHTML = [...sel.options].map((o) => `<div class="mopt${o.value === sel.value ? ' cur' : ''}${!modeAvailable(o.value, currentArenaData()) ? ' no' : ''}" data-v="${o.value}"><b>${o.textContent}${o.value === sel.value ? ' ✓' : ''}</b><div>${MODE_BLURB[o.value] ? MODE_BLURB[o.value]() : ''}${settings.teams ? ' <i>Teams: scores add up.</i>' : ''}</div></div>`).join('')
-    + '<div class="mhint">Tap a game type to pick it and see its rules. Tap ✓ (or the button) to close.</div>';
-}
-$('modeBtn').addEventListener('click', () => {
-  const P = $('modePanel');
-  if (P.classList.contains('open')) { closeModePanel(); return; }
-  fillModePanel();
-  P.classList.add('open'); $('modeBtn').classList.add('open');
-  $('modeBtn').textContent = 'Close ▴';
+$('modeRulesBtn').addEventListener('click', () => {
+  const on = $('modeRules').classList.toggle('open');
+  $('modeRulesBtn').classList.toggle('on', on);
+  syncModeBtn();
 });
-$('modePanel').addEventListener('click', (e) => {   // tap a type: it's picked and its rules open (the list stays); tap the picked one again: close
-  const row = e.target.closest('.mopt');
-  if (!row) return;
-  const sel = $('modeSel');
-  if (sel.value === row.dataset.v) { closeModePanel(); return; }
-  sel.value = row.dataset.v; sel.dispatchEvent(new Event('change'));
-  fillModePanel(); $('modeBtn').textContent = 'Close ▴';
-});
-syncModeBtn();
 $('arenaSel').addEventListener('change', (e) => {
   settings.arena = e.target.value;
   nightPick = null;   // each arena starts at its own day/night setting
