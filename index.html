@@ -486,7 +486,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 08:45';
+const BUILD = '2026-12-29 10:00';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -867,6 +867,29 @@ function terrMeshGeometry(data, lat, cells, baseColor) {
     else c.multiplyScalar(Math.max(0.55, 1 + off * 0.12));
     return c;
   };
+  // Baked light: a soft extra shade on slopes facing away from the sun, and the shadows hills (and tall squares)
+  // throw across the hills, worked out once when the arena is built
+  const sl = SUN_OFFSET.clone().normalize(), shl = Math.hypot(sl.x, sl.z), sdx = sl.x / shl, sdz = sl.z / shl, rise = sl.y / shl;
+  const groundH = (x, z) => {   // the ground's height anywhere (hills included); -Infinity over holes
+    const [i, j] = cellOf(x, z);
+    if (i < 0 || j < 0 || i >= GRID_N || j >= GRID_N) return -Infinity;
+    const k = cellIdx(i, j);
+    if (data.h[k] === HOLE && !data.ramps[k]) return -Infinity;
+    if (data.ramps[k]) return rampSurface(data, x, z) ?? -Infinity;
+    return data.h[k] * LEVEL_M + (set.has(k) ? latSample(lat, x, z)[0] : 0);
+  };
+  const shadeAt = (p, n) => {
+    const ndl = Math.max(0, n[0] * sl.x + n[1] * sl.y + n[2] * sl.z);
+    let occ = 0;   // soft shadow: how far the ground ahead (toward the sun) pokes above the ray, for its distance
+    for (let d = 0.5; d <= 32; d += d < 6 ? 0.5 : 1) {
+      const gh = groundH(p[0] + sdx * d, p[2] + sdz * d), ry = p[1] + 0.05 + rise * d;
+      if (gh > ry - 0.6) occ = Math.max(occ, (gh - ry + 0.6) / (0.25 + d * 0.12));
+    }
+    const lit = 1 - Math.min(1, occ) * 0.38;   // in shadow: about 2/3 as bright
+    return (0.86 + 0.18 * ndl) * lit;
+  };
+  const shadeMemo = new Map();
+  const lightCol = (cl, p, n, key) => { let f = shadeMemo.get(key); if (f === undefined) { f = shadeAt(p, n); shadeMemo.set(key, f); } return { r: Math.min(1, cl.r * f), g: Math.min(1, cl.g * f), b: Math.min(1, cl.b * f) }; };
   const push = (p, n, cl) => { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); col.push(cl.r, cl.g, cl.b); };
   const nbTop = (ni, nj, x, z) => {   // what's next door along an edge: its top, or the bottom (hole, wood, off the grid)
     if (ni < 0 || nj < 0 || ni >= GRID_N || nj >= GRID_N) return B;
@@ -881,7 +904,7 @@ function terrMeshGeometry(data, lat, cells, baseColor) {
     const P = (a, b) => [-GRID_HALF + a * TS, L + V(a, b), -GRID_HALF + b * TS];
     for (let b = b0; b < b0 + TSUB; b++) for (let a = a0; a < a0 + TSUB; a++) {
       const q = [[a, b], [a, b + 1], [a + 1, b + 1], [a + 1, b]];   // wound to face up
-      for (const t of [0, 1, 2, 0, 2, 3]) { const [qa, qb] = q[t], p = P(qa, qb); push(p, nrm(qa, qb), colAt(k, p[1], V(qa, qb))); }
+      for (const t of [0, 1, 2, 0, 2, 3]) { const [qa, qb] = q[t], p = P(qa, qb), n = nrm(qa, qb); push(p, n, lightCol(colAt(k, p[1], V(qa, qb)), p, n, qb * TL + qa)); }
     }
     // side walls (outward normal), only where this patch stands above its neighbour
     const sideCol = colAt(k, L, 0).clone().multiplyScalar(0.8);
