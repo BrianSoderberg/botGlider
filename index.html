@@ -495,7 +495,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 11:20';
+const BUILD = '2026-12-29 11:50';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -5313,6 +5313,23 @@ async function loadBuiltinArenas() {
       const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/arenas`);
       if (r.ok) files = (await r.json()).filter((f) => f.type === 'file' && /\.json$/i.test(f.name) && f.name !== 'index.json').map((f) => f.name);
     } catch (e) {}
+    // GitHub only answers 60 of those an hour per internet address (a VPN's shared address often has none left):
+    // then ask jsDelivr, which mirrors the repo (it can be a few hours behind)
+    if (!files.length) for (const br of ['main', 'master']) {   // (its folder page lists the files)
+      try {
+        const r = await fetch(`https://cdn.jsdelivr.net/gh/${owner}/${repo}@${br}/arenas/`);
+        if (!r.ok) continue;
+        const html = await r.text(), seen = new Set();
+        for (const m of html.matchAll(/arenas\/([^"'\/?#<>]+\.json)/gi)) { const n = decodeURIComponent(m[1]); if (!/^index\.json$/i.test(n)) seen.add(n); }
+        files = [...seen];
+        if (files.length) break;
+      } catch (e) {}
+    }
+    // and remember the last list that worked, for when neither answers
+    try {
+      if (files.length) localStorage.setItem('botgliders-arenafiles', JSON.stringify(files));
+      else files = JSON.parse(localStorage.getItem('botgliders-arenafiles') || '[]').map(String);
+    } catch (e) {}
   }
   await Promise.all(files.slice(0, 60).map(async (f) => {
     try {
@@ -5669,16 +5686,23 @@ function startBrowse() {
   p.on('open', browseConnect);
   p.on('error', (err) => {
     if (err.type === 'peer-unavailable') { showGames([]); scheduleBrowse(); }   // nobody is hosting yet
-    else if (p.destroyed || err.type === 'network' || err.type === 'server-error') { showGames([]); scheduleRestart(); }
+    else if (p.destroyed || err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'webrtc') { showGamesBlocked(); scheduleRestart(); }
   });
   p.on('disconnected', () => { if (!p.destroyed) p.reconnect(); });
 }
 function browseConnect() {
   if (!browse.peer || browse.peer.destroyed) return;
   const c = browse.peer.connect(DIR_ID, { reliable: true }); browse.conn = c;
-  const giveUp = setTimeout(() => { if (browse.conn === c && !c.open) { try { c.close(); } catch (e) {} showGames([]); scheduleBrowse(); } }, 6000);
+  const giveUp = setTimeout(() => {
+    if (browse.conn === c && !c.open) {
+      try { c.close(); } catch (e) {}
+      browse.fails = (browse.fails || 0) + 1;
+      if (browse.fails >= 2) showGamesBlocked(); else showGames([]);   // reached the server but no connection: something's blocking it
+      scheduleBrowse();
+    }
+  }, 6000);
   c.on('open', () => {
-    clearTimeout(giveUp);
+    clearTimeout(giveUp); browse.fails = 0;
     c.send({ type: 'list' });
     clearInterval(browse.poll);
     browse.poll = setInterval(() => { if (c.open) c.send({ type: 'list' }); }, 4000);
@@ -5699,6 +5723,10 @@ function refreshGames() {
   $('gamesList').innerHTML = '<div class="none">Looking for open games…</div>';
   $('gamesList').dataset.html = '';
   startBrowse();
+}
+function showGamesBlocked() {   // can't reach the online-games service at all
+  const el = $('gamesList'), html = '<div class="none">Can\'t reach online games right now. On a VPN? Try it off, or let it allow WebRTC (some VPNs block it to hide your address). Solo play still works.</div>';
+  if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
 }
 function showGames(list) {
   const el = $('gamesList');
