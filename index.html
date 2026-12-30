@@ -496,7 +496,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-30 09:40';
+const BUILD = '2026-12-30 09:50';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -1588,7 +1588,10 @@ function buildArena(mode, data = null) {
   setStandardProps(!data);   // custom arenas have no crates, lifts or covers
   for (let k = 0; k < spawnPads.length; k++) {
     const [sx, sz] = arena.spawns[k];
-    spawnPads[k].position.set(sx, (data ? surfaceY(sx, sz) : 0) + 0.03, sz);
+    const py = data ? surfaceY(sx, sz) : 0;
+    spawnPads[k].position.set(sx, py, sz);
+    const lay = () => conformDecal(spawnPads[k].geometry, sx, py, sz, (x, z) => floorBelow(x, z, py + 1.3), 1.25);   // laid on the ground under it
+    try { lay(); } catch (e) { setTimeout(lay, 0); }   // (the very first build runs before the floor helpers exist)
   }
   const [ca, cb] = MODE_FLOOR[mode] || MODE_FLOOR.elim;
   if (data) {
@@ -1819,8 +1822,10 @@ for (const s of [-1, 1]) {
 const PAD_OPACITY = 0.3;
 const spawnPads = [];
 for (let k = 0; k < 4; k++) {   // spawn pads (fade out while that player is dead)
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.04, 32),
-    new THREE.MeshBasicMaterial({ color: COLORS[k], transparent: true, opacity: PAD_OPACITY, depthWrite: false }));
+  // projected onto the ground like the hill pad (follows slopes, steps and hills; fades over holes)
+  const m = new THREE.Mesh(makeDecalGeo(1.6, 32, 8),
+    new THREE.MeshBasicMaterial({ color: COLORS[k], vertexColors: true, transparent: true, opacity: PAD_OPACITY, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.renderOrder = 2;
   m.position.set(SPAWNS[k][0], 0.03, SPAWNS[k][1]);
   scene.add(m);
   spawnPads.push(m);
@@ -2708,8 +2713,7 @@ const koth = { x: 0, z: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0, moveT0: -100, ela
 const hillGroup = new THREE.Group();
 // The hill pad is "projected" onto whatever is under it: a round patch whose points sit on the ground (slopes,
 // ramps, smooth hills, steps), with the gold-and-white pattern painted on as a texture. Over a hole it fades out.
-const DECAL_SEG = 40, DECAL_RINGS = 12;
-function makeDecalGeo(R) {
+function makeDecalGeo(R, DECAL_SEG = 40, DECAL_RINGS = 12) {   // (plain function: the spawn pads use it before this point in the file)
   const pos = [], uv = [], col = [], idx = [];
   pos.push(0, 0, 0); uv.push(0.5, 0.5); col.push(1, 1, 1, 1);
   for (let r = 1; r <= DECAL_RINGS; r++) for (let a = 0; a < DECAL_SEG; a++) {
@@ -2730,11 +2734,11 @@ function makeDecalGeo(R) {
   return g;
 }
 // lay a decal patch (centred at cx, cy, cz) onto the ground: groundFn(x, z) -> height or -Infinity
-function conformDecal(geo, cx, cy, cz, groundFn) {
+function conformDecal(geo, cx, cy, cz, groundFn, maxUp = 3.5) {
   const P = geo.attributes.position, C = geo.attributes.color;
   for (let n = 0; n < P.count; n++) {
     const gx = cx + P.getX(n), gz = cz + P.getZ(n), g = groundFn(gx, gz);
-    const ok = Number.isFinite(g) && g > cy - 3 && g < cy + 3.5;
+    const ok = Number.isFinite(g) && g > cy - 3 && g < cy + maxUp;
     P.setY(n, ok ? g - cy + 0.05 : 0); C.setW(n, ok ? 1 : 0);
   }
   P.needsUpdate = true; C.needsUpdate = true;
