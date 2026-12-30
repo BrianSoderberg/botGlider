@@ -495,7 +495,7 @@ const BOT_SKILLS = [
   { name: 'Hard',   speed: 1.0,  cooldown: 0.22 / 1.1, aim: 0.12, turn: 3.2, range: 20 },
 ];
 // Shown on the menu so you can tell which version a device has loaded. Bumped with every update.
-const BUILD = '2026-12-29 11:50';
+const BUILD = '2026-12-30 09:30';
 const ROOM_PREFIX = 'botgliders-';   // new name = its own lobby, so old copies don't mix with new ones
 // Connection helpers. STUN lets devices find each other; it works on most home Wi-Fi.
 // Phones on cellular and some routers need a TURN relay. To add one, sign up (free) at
@@ -2705,14 +2705,56 @@ const KOTH_ROUND = 180, KOTH_MOVE_EVERY = 45, KOTH_MOVE_TIME = 2.5, KOTH_WARN = 
 const HILL_R = 3;
 const koth = { x: 0, z: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0, moveT0: -100, elapsed: 0, nextMove: KOTH_MOVE_EVERY, every: KOTH_MOVE_EVERY, idx: 0 };
 const hillGroup = new THREE.Group();
+// The hill pad is "projected" onto whatever is under it: a round patch whose points sit on the ground (slopes,
+// ramps, smooth hills, steps), with the gold-and-white pattern painted on as a texture. Over a hole it fades out.
+const DECAL_SEG = 40, DECAL_RINGS = 12;
+function makeDecalGeo(R) {
+  const pos = [], uv = [], col = [], idx = [];
+  pos.push(0, 0, 0); uv.push(0.5, 0.5); col.push(1, 1, 1, 1);
+  for (let r = 1; r <= DECAL_RINGS; r++) for (let a = 0; a < DECAL_SEG; a++) {
+    const t = a / DECAL_SEG * Math.PI * 2, rr = R * r / DECAL_RINGS, x = Math.cos(t) * rr, z = Math.sin(t) * rr;
+    pos.push(x, 0, z); uv.push(0.5 + x / (2 * R), 0.5 - z / (2 * R)); col.push(1, 1, 1, 1);
+  }
+  const at = (r, a) => r === 0 ? 0 : 1 + (r - 1) * DECAL_SEG + (a % DECAL_SEG);
+  for (let a = 0; a < DECAL_SEG; a++) idx.push(0, at(1, a + 1), at(1, a));
+  for (let r = 1; r < DECAL_RINGS; r++) for (let a = 0; a < DECAL_SEG; a++) {
+    const p0 = at(r, a), p1 = at(r, a + 1), q0 = at(r + 1, a), q1 = at(r + 1, a + 1);
+    idx.push(p0, p1, q1, p0, q1, q0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// lay a decal patch (centred at cx, cy, cz) onto the ground: groundFn(x, z) -> height or -Infinity
+function conformDecal(geo, cx, cy, cz, groundFn) {
+  const P = geo.attributes.position, C = geo.attributes.color;
+  for (let n = 0; n < P.count; n++) {
+    const gx = cx + P.getX(n), gz = cz + P.getZ(n), g = groundFn(gx, gz);
+    const ok = Number.isFinite(g) && g > cy - 3 && g < cy + 3.5;
+    P.setY(n, ok ? g - cy + 0.05 : 0); C.setW(n, ok ? 1 : 0);
+  }
+  P.needsUpdate = true; C.needsUpdate = true;
+  geo.computeVertexNormals(); geo.computeBoundingSphere();
+}
+function hillPadTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d'), c = 128, R = 124;
+  g.fillStyle = '#F5C542'; g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#FFFFFF'; g.lineWidth = 9; g.beginPath(); g.arc(c, c, R * (HILL_R / (HILL_R + 0.25)), 0, Math.PI * 2); g.stroke();   // rim
+  g.lineWidth = 6; g.beginPath(); g.arc(c, c, R * (HILL_R * 0.55 / (HILL_R + 0.25)), 0, Math.PI * 2); g.stroke();   // inner ring
+  g.strokeStyle = 'rgba(30,42,56,0.35)'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, R - 1.5, 0, Math.PI * 2); g.stroke();   // a soft dark edge
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const hillPadTex = hillPadTexture();
 {
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(HILL_R, HILL_R + 0.25, 0.14, 48),
-    new THREE.MeshToonMaterial({ color: 0xF5C542, gradientMap: gradTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0 }));
-  pad.position.y = 0.07; pad.receiveShadow = true;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(HILL_R, 0.09, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = 0.15;
-  const inner = new THREE.Mesh(new THREE.TorusGeometry(HILL_R * 0.55, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  inner.rotation.x = Math.PI / 2; inner.position.y = 0.15;
+  const pad = new THREE.Mesh(makeDecalGeo(HILL_R + 0.25),
+    new THREE.MeshLambertMaterial({ map: hillPadTex, transparent: true, vertexColors: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0 }));
+  pad.renderOrder = 2; pad.receiveShadow = true;
   // "HILL" plaque floating above it, readable from anywhere
   const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 96;
   const ctx = cvs.getContext('2d');
@@ -2724,7 +2766,7 @@ const hillGroup = new THREE.Group();
   const tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
   sign.scale.set(0.15, 0.056, 1); sign.position.y = 3.4; sign.renderOrder = 12;
-  hillGroup.add(pad, rim, inner, sign);
+  hillGroup.add(pad, sign);
   hillGroup.userData = { pad, sign };
   hillGroup.visible = false;
   scene.add(hillGroup);
@@ -2787,7 +2829,9 @@ function resetKoth() {
 }
 const onHill = (pl) => {
   const [hx, hz, hy] = hillPos(koth.elapsed);
-  return pl.alive && Math.hypot(pl.pos.x - hx, pl.pos.z - hz) < HILL_R && pl.pos.y < hy + 1.2 && pl.pos.y > hy - 0.5;
+  if (!pl.alive || Math.hypot(pl.pos.x - hx, pl.pos.z - hz) >= HILL_R) return false;
+  const g = floorBelow(pl.pos.x, pl.pos.z, pl.pos.y + 0.3);   // the pad follows slopes: stand on it anywhere on it
+  return Number.isFinite(g) && Math.abs(g - hy) < 3.5 && pl.pos.y < g + 1.2 && pl.pos.y > g - 0.5;
 };
 function stepKoth(dt) {
   if (state !== 'play') return;
@@ -6459,6 +6503,13 @@ function render(dt, alpha) {
   if (hillGroup.visible) {
     const [hx, hz, hy] = hillPos(koth.elapsed);
     hillGroup.position.set(hx, hy, hz);
+    { // keep the pad laid on the ground under it (when it moves, or the arena changes)
+      const ud = hillGroup.userData, key = hx.toFixed(2) + ',' + hz.toFixed(2) + ',' + hy.toFixed(2) + ',' + solids.length + ',' + (arena.woodBroken ? arena.woodBroken.size : 0);
+      if (ud.key !== key && performance.now() - (ud.at || 0) > 45) {
+        ud.key = key; ud.at = performance.now();
+        conformDecal(ud.pad.geometry, hx, hy, hz, (x, z) => floorBelow(x, z, hy + 3));
+      }
+    }
     const left = KOTH_ROUND - koth.elapsed;
     const warn = koth.nextMove - koth.elapsed < KOTH_WARN && left > KOTH_WARN;       // about to move: flash
     const anyone = players.some(onHill);
@@ -6752,9 +6803,11 @@ function bRebuild(quiet = false) {
   });
   (B.data.hills || []).forEach((idx, n) => {
     const i = idx % GRID_N, j = Math.floor(idx / GRID_N), y = cellBaseY(B.data, i, j);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(HILL_R, HILL_R, 0.12, 40),
-      new THREE.MeshBasicMaterial({ color: 0xF5C542, transparent: true, opacity: 0.55, depthWrite: false }));
-    disc.position.set(cellX(i), y + 0.1, cellZ(j));
+    const disc = new THREE.Mesh(makeDecalGeo(HILL_R + 0.25),
+      new THREE.MeshBasicMaterial({ map: hillPadTex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    disc.renderOrder = 2;
+    disc.position.set(cellX(i), y, cellZ(j));
+    conformDecal(disc.geometry, cellX(i), y, cellZ(j), (x, z) => { const [ci, cj] = cellOf(x, z); return ci < 0 || cj < 0 || ci >= GRID_N || cj >= GRID_N || (B.data.h[cellIdx(ci, cj)] === HOLE && !B.data.ramps[cellIdx(ci, cj)]) ? -Infinity : bSurf(x, z); });
     const cvs = document.createElement('canvas'); cvs.width = cvs.height = 64;
     const ctx = cvs.getContext('2d');
     ctx.fillStyle = '#F5C542'; ctx.beginPath(); ctx.arc(32, 32, 29, 0, Math.PI * 2); ctx.fill();
